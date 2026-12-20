@@ -1,93 +1,80 @@
 package com.chatmiao.lottery.client;
 
+import com.chatmiao.lottery.client.ui.UiDraw;
+import com.chatmiao.lottery.client.ui.UiFrame;
+import com.chatmiao.lottery.client.ui.UiIcons;
+import com.chatmiao.lottery.client.ui.UiMotion;
+import com.chatmiao.lottery.client.ui.UiRect;
+import com.chatmiao.lottery.client.ui.UiScreen;
+import com.chatmiao.lottery.client.ui.UiText;
+import com.chatmiao.lottery.client.ui.UiTheme;
+import com.chatmiao.lottery.client.ui.UiWidgets;
 import com.chatmiao.lottery.network.Payloads;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
+import io.github.humbleui.skija.Canvas;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
- * 彩票终端 start menu (OP only). Three separate jobs, three separate pages:
- * <pre>
- *   卡券设置  — voucher kinds (what a pull costs)
- *   奖池设置  — reusable prize pools (rarity + items)
- *   卡池设置  — tickets / gacha pools: which prize pools, play style, listing
- * </pre>
- * The usual order is top to bottom, so the entries are numbered.
+ * 彩票终端 start menu (OP only, AtomLib UI).
+ * Features a highlighted top entry for the One-Stop Michi Reward Configurator (米池奖励配置器),
+ * alongside the three classic modular pages (1 卡券设置 / 2 奖池设置 / 3 卡池设置).
  */
-public class TerminalMenuScreen extends Screen {
-    private static final int W = 260, ENTRY_H = 40, GAP = 6;
-    private static final int C_PANEL = 0xF0202329, C_BORDER = 0xFF4A505C, C_ENTRY = 0xFF2B2F36, C_HOVER = 0xFF353A44,
-            C_TEXT = 0xFFE8E8E8, C_DIM = 0xFF9AA0AA, C_ACCENT = 0xFFFFC94A;
+public class TerminalMenuScreen extends UiScreen {
+    private static final float W = 280.0F, ENTRY_H = 38.0F, GAP = 5.0F, PAD = 10.0F;
+    private static final int MICHI = 0xFFFF85C0;
+    private static final String[] KEYS = {"michi", "vouchers", "pools", "types"};
+    private static final int[] REQUESTS = {Payloads.Request.MICHI_CONFIG, Payloads.Request.VOUCHERS, Payloads.Request.PRIZE_POOLS,
+            Payloads.Request.TERMINAL};
 
     private final Payloads.OpenMenu data;
-    private int left, top, h;
+    private final String titleText, hintText;
+    private final String[] names = new String[4], descs = new String[4], counts = new String[4];
 
     public TerminalMenuScreen(Payloads.OpenMenu data) {
         super(Component.translatable("gui.lottery.menu"));
         this.data = data;
-    }
-
-    @Override
-    protected void init() {
-        h = 30 + 3 * ENTRY_H + 2 * GAP + 12;
-        left = (width - W) / 2;
-        top = (height - h) / 2;
-        int y = top + 28;
-        addRenderableWidget(new Entry(left + 10, y, 1, "vouchers", data.vouchers(), Payloads.Request.VOUCHERS));
-        y += ENTRY_H + GAP;
-        addRenderableWidget(new Entry(left + 10, y, 2, "pools", data.prizePools(), Payloads.Request.PRIZE_POOLS));
-        y += ENTRY_H + GAP;
-        addRenderableWidget(new Entry(left + 10, y, 3, "types", data.types(), Payloads.Request.TERMINAL));
-    }
-
-    @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(left - 1, top - 1, left + W + 1, top + h + 1, C_BORDER);
-        g.fill(left, top, left + W, top + h, C_PANEL);
-    }
-
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        g.drawString(font, title, left + 10, top + 10, C_ACCENT, false);
-        Component hint = Component.translatable("gui.lottery.menu.hint");
-        g.drawString(font, hint, left + W - 10 - font.width(hint), top + 10, C_DIM, false);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
-    }
-
-    /** A big two-line button: "1  卡券设置   3 种" / what it is for. */
-    private class Entry extends Button {
-        private final int number, count;
-        private final String key;
-
-        Entry(int x, int y, int number, String key, int count, int request) {
-            super(x, y, W - 20, ENTRY_H, Component.translatable("gui.lottery.menu." + key), b ->
-                    PacketDistributor.sendToServer(new Payloads.Request(request)), DEFAULT_NARRATION);
-            this.number = number;
-            this.key = key;
-            this.count = count;
+        int[] n = {data.types(), data.vouchers(), data.prizePools(), data.types()};
+        titleText = Component.translatable("gui.lottery.menu").getString();
+        hintText = Component.translatable("gui.lottery.menu.hint").getString();
+        for (int i = 0; i < 4; i++) {
+            names[i] = UiText.sanitize(Component.translatable("gui.lottery.menu." + KEYS[i]).getString());
+            descs[i] = UiText.sanitize(Component.translatable("gui.lottery.menu." + KEYS[i] + ".desc").getString());
+            counts[i] = UiText.sanitize(Component.translatable("gui.lottery.menu.count_" + KEYS[i], n[i]).getString());
         }
+    }
 
-        @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            boolean hover = isHoveredOrFocused();
-            int x = getX(), y = getY();
-            g.fill(x, y, x + width, y + height, hover ? C_HOVER : C_ENTRY);
-            g.fill(x, y, x + 3, y + height, hover ? C_ACCENT : C_BORDER);
-            g.drawString(font, String.valueOf(number), x + 10, y + 9, C_ACCENT, false);
-            g.drawString(font, getMessage(), x + 22, y + 9, hover ? C_ACCENT : C_TEXT, false);
-            Component c = Component.translatable("gui.lottery.menu.count_" + key, count);
-            g.drawString(font, c, x + width - 8 - font.width(c), y + 9, C_DIM, false);
-            Component desc = Component.translatable("gui.lottery.menu." + key + ".desc");
-            g.drawString(font, font.plainSubstrByWidth(desc.getString(), width - 30), x + 22, y + 23, C_DIM, false);
-            if (hover) g.drawString(font, "›", x + width - 10, y + 23, C_ACCENT, false);
+    @Override
+    protected Size designSize() {
+        float h = HEADER_H + 8.0F + 4 * ENTRY_H + 3 * GAP + PAD;
+        return new Size(W, h, W, h);
+    }
+
+    @Override
+    protected void layout(UiRect panel) {
+    }
+
+    @Override
+    protected void drawContent(UiFrame f, UiRect panel) {
+        drawWindow(f, panel, titleText, UiTheme.ACCENT);
+        Canvas c = f.canvas();
+        UiRect head = headerRect(panel);
+        UiText.right(c, hintText, false, UiTheme.FS_SMALL, UiTheme.TEXT_MUTE, closeButtonRect(panel).x() - 6.0F, head.cy(), 150.0F);
+        float y = panel.y() + HEADER_H + 8.0F;
+        for (int i = 0; i < 4; i++) {
+            float e = UiMotion.easeOutCubic(UiMotion.stagger(f.time(), i, UiTheme.STAGGER_S, UiTheme.ENTER_S));
+            UiRect r = new UiRect(panel.x() + PAD, y + i * (ENTRY_H + GAP) + (1.0F - e) * 4.0F, panel.w() - 2 * PAD, ENTRY_H);
+            boolean featured = i == 0;
+            int accent = featured ? MICHI : UiTheme.ACCENT;
+            final int idx = i;
+            float h = UiWidgets.row(f, "entry" + i, r, featured, accent, () -> ClientPacketDistributor.sendToServer(new Payloads.Request(REQUESTS[idx])));
+            int tint = UiTheme.alpha(0xFFFFFFFF, e);
+            float x = r.x() + 12.0F;
+            UiText.left(c, featured ? "*" : String.valueOf(i), true, UiTheme.FS_BODY, UiTheme.alpha(accent, e), x, r.y() + 12.0F, 10.0F);
+            UiText.left(c, names[i], true, UiTheme.FS_BODY, UiTheme.alpha(UiTheme.lerp(featured ? MICHI : UiTheme.TEXT, UiTheme.ACCENT, h), e),
+                    x + 12.0F, r.y() + 12.0F, r.w() - 120.0F);
+            UiText.right(c, counts[i], false, UiTheme.FS_SMALL, UiTheme.alpha(featured ? MICHI : UiTheme.TEXT_DIM, e), r.r() - 10.0F, r.y() + 12.0F, 100.0F);
+            UiText.left(c, descs[i], false, UiTheme.FS_SMALL, UiTheme.alpha(UiTheme.TEXT_DIM, e), x + 12.0F, r.y() + 26.0F, r.w() - 50.0F);
+            UiIcons.chevron(c, r.r() - 11.0F + 2.0F * h, r.y() + 26.0F, 5.0F, 1, UiTheme.alpha(UiTheme.ACCENT, e * (0.3F + 0.7F * h)));
         }
     }
 }

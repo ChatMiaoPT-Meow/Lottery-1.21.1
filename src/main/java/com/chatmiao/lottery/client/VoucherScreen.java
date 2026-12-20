@@ -1,47 +1,68 @@
 package com.chatmiao.lottery.client;
 
+import com.chatmiao.lottery.client.ui.UiDraw;
+import com.chatmiao.lottery.client.ui.UiFrame;
+import com.chatmiao.lottery.client.ui.UiRect;
+import com.chatmiao.lottery.client.ui.UiScreen;
+import com.chatmiao.lottery.client.ui.UiScroll;
+import com.chatmiao.lottery.client.ui.UiText;
+import com.chatmiao.lottery.client.ui.UiTextField;
+import com.chatmiao.lottery.client.ui.UiTheme;
+import com.chatmiao.lottery.client.ui.UiWidgets;
+import com.chatmiao.lottery.client.ui.UiWidgets.Kind;
 import com.chatmiao.lottery.data.VoucherType;
 import com.chatmiao.lottery.network.Payloads;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.locale.Language;
+import io.github.humbleui.skija.Canvas;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 卡券管理 (OP only): create voucher types (name, colour, enabled) and generate vouchers. Vouchers are plain
- * items, so they can be sold in the Module Shop mall (hold them and add them there) or handed out any way.
+ * 卡券设置 (OP only, AtomLib UI): list of voucher types on the left; edit name / colour / enabled on the right, save,
+ * and generate voucher items (paper-like items that can be sold in the Module Shop mall or handed out any way).
  */
-public class VoucherScreen extends Screen {
-    private static final int W = 360, H = 210, LIST_W = 112, ROW_H = 14, SWATCH = 12;
-    private static final int C_PANEL = 0xF0202329, C_COL = 0xFF2B2F36, C_BORDER = 0xFF4A505C, C_TEXT = 0xFFE8E8E8,
-            C_DIM = 0xFF9AA0AA, C_ACCENT = 0xFFFFC94A, C_SEL = 0xFF3D5A80, C_BAD = 0xFFE06060;
+public class VoucherScreen extends UiScreen {
+    private static final float W = 372.0F, H = 214.0F, LIST_W = 112.0F, SWATCH = 11.0F;
 
     private List<VoucherType> vouchers;
     private int maxGenerate;
     private VoucherType edit;
     private boolean dirty;
-    private Component status = Component.empty();
-    private int statusColor = C_DIM;
+    private String status = "";
+    private int statusColor = UiTheme.TEXT_DIM;
     private boolean loading;
 
-    private EditBox nameBox, countBox;
-    private Button enableBtn;
-    private int left, top, rx;
+    private final UiTextField nameBox = new UiTextField(this, VoucherType.MAX_NAME);
+    private final UiTextField countBox = new UiTextField(this, 6).numericOnly();
+    private final UiScroll listScroll = new UiScroll(14.0F);
+    private final String titleText = t("gui.lottery.vouchers");
+    private final String newText = t("gui.lottery.vouchers.new"), backText = t("gui.lottery.vouchers.back"),
+            saveText = t("gui.lottery.terminal.save"), genText = t("gui.lottery.terminal.generate"),
+            nameLabel = t("gui.lottery.terminal.name"), colorLabel = t("gui.lottery.vouchers.color"),
+            stateLabel = t("gui.lottery.terminal.state"), countLabel = t("gui.lottery.terminal.count"),
+            noneText = t("gui.lottery.vouchers.none"), unsavedText = t("gui.lottery.vouchers.unsaved");
+    private final String[] help = {t("gui.lottery.vouchers.help1"), t("gui.lottery.vouchers.help2"), t("gui.lottery.vouchers.help3")};
 
     public VoucherScreen(Payloads.OpenVouchers data) {
         super(Component.translatable("gui.lottery.vouchers"));
+        countBox.setValue("64");
+        nameBox.onChange(s -> {
+            if (!loading) {
+                edit.name = s;
+                dirty = true;
+            }
+        });
         apply(data);
+    }
+
+    private static String t(String key) {
+        return Component.translatable(key).getString();
     }
 
     public void update(Payloads.OpenVouchers data) {
         apply(data);
-        if (minecraft != null) refresh();
     }
 
     private void apply(Payloads.OpenVouchers data) {
@@ -59,162 +80,121 @@ public class VoucherScreen extends Screen {
         } else if (edit == null) {
             newVoucher();
         }
+        syncName();
+    }
+
+    private void syncName() {
+        loading = true;
+        nameBox.setValue(edit.name);
+        loading = false;
     }
 
     private void newVoucher() {
         edit = new VoucherType();
-        edit.name = Component.translatable("gui.lottery.vouchers.default_name").getString();
+        edit.name = t("gui.lottery.vouchers.default_name");
         edit.color = VoucherType.PALETTE[vouchers.size() % VoucherType.PALETTE.length];
         dirty = true;
-    }
-
-    @Override
-    protected void init() {
-        left = (width - W) / 2;
-        top = (height - H) / 2;
-        rx = left + LIST_W + 14;
-        nameBox = new EditBox(font, rx + 40, top + 44, 140, 14, Component.empty());
-        nameBox.setMaxLength(VoucherType.MAX_NAME);
-        nameBox.setResponder(s -> { if (!loading) { edit.name = s; dirty = true; } });
-        addRenderableWidget(nameBox);
-        enableBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
-            edit.enabled = !edit.enabled;
-            dirty = true;
-            refresh();
-        }).bounds(rx + 40, top + 84, 70, 14).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.lottery.terminal.save"), b -> save())
-                .bounds(rx + 150, top + 84, 60, 14).build());
-        countBox = new EditBox(font, rx + 52, top + 122, 44, 14, Component.empty());
-        countBox.setMaxLength(6);
-        countBox.setFilter(s -> s.matches("\\d*"));
-        countBox.setValue("64");
-        addRenderableWidget(countBox);
-        addRenderableWidget(Button.builder(Component.translatable("gui.lottery.terminal.generate"), b -> generate())
-                .bounds(rx + 100, top + 122, 60, 14).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.lottery.vouchers.new"), b -> {
-            newVoucher();
-            refresh();
-        }).bounds(left + 6, top + H - 40, LIST_W, 14).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.lottery.vouchers.back"), b ->
-                PacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.MENU)))
-                .bounds(left + 6, top + H - 22, LIST_W, 14).build());
-        refresh();
-    }
-
-    private void refresh() {
-        if (nameBox == null) return;
-        loading = true;
-        nameBox.setValue(edit.name);
-        enableBtn.setMessage(Component.translatable(edit.enabled ? "gui.lottery.terminal.enabled" : "gui.lottery.terminal.disabled"));
-        loading = false;
+        syncName();
     }
 
     private void save() {
-        PacketDistributor.sendToServer(new Payloads.SaveVoucher(edit.copy()));
-        status = Component.translatable("gui.lottery.terminal.saving");
-        statusColor = C_DIM;
+        ClientPacketDistributor.sendToServer(new Payloads.SaveVoucher(edit.copy()));
+        status = t("gui.lottery.terminal.saving");
+        statusColor = UiTheme.TEXT_DIM;
     }
 
     private void generate() {
         if (edit.id <= 0 || dirty) {
-            status = Component.translatable("gui.lottery.terminal.save_first");
-            statusColor = C_BAD;
+            status = t("gui.lottery.terminal.save_first");
+            statusColor = UiTheme.DANGER;
             return;
         }
-        int n;
-        try {
-            n = Integer.parseInt(countBox.getValue());
-        } catch (NumberFormatException e) {
-            n = 0;
-        }
+        int n = countBox.intValue(0);
         if (n <= 0 || n > maxGenerate) {
-            status = Component.translatable("gui.lottery.terminal.bad_count", maxGenerate);
-            statusColor = C_BAD;
+            status = Component.translatable("gui.lottery.terminal.bad_count", maxGenerate).getString();
+            statusColor = UiTheme.DANGER;
             return;
         }
-        PacketDistributor.sendToServer(new Payloads.GenerateVoucher(edit.id, n));
+        ClientPacketDistributor.sendToServer(new Payloads.GenerateVoucher(edit.id, n));
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (super.mouseClicked(mx, my, button)) return true;
-        if (button != 0) return false;
-        int listTop = top + 22;
-        if (mx >= left + 6 && mx < left + 6 + LIST_W && my >= listTop && my < top + H - 44) {
-            int i = (int) ((my - listTop) / ROW_H);
-            if (i < vouchers.size()) {
-                edit = vouchers.get(i).copy();
-                dirty = false;
-                refresh();
-            }
-            return true;
-        }
-        // colour swatches
-        for (int i = 0; i < VoucherType.PALETTE.length; i++) {
-            int x = rx + 40 + i * (SWATCH + 2), y = top + 64;
-            if (mx >= x && mx < x + SWATCH && my >= y && my < y + SWATCH) {
-                edit.color = VoucherType.PALETTE[i];
-                dirty = true;
-                return true;
-            }
-        }
-        return false;
+    protected Size designSize() {
+        return new Size(W, H, W, H);
     }
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(left - 1, top - 1, left + W + 1, top + H + 1, C_BORDER);
-        g.fill(left, top, left + W, top + H, C_PANEL);
-        g.fill(left + 4, top + 4, left + LIST_W + 8, top + H - 4, C_COL);
-        g.fill(rx - 4, top + 4, left + W - 4, top + H - 4, C_COL);
+    protected void layout(UiRect panel) {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        g.drawString(font, Component.translatable("gui.lottery.vouchers"), left + 8, top + 9, C_ACCENT, false);
-        for (int i = 0; i < vouchers.size(); i++) {
+    protected void drawContent(UiFrame f, UiRect panel) {
+        drawWindow(f, panel, titleText, UiTheme.ACCENT);
+        Canvas c = f.canvas();
+        float top = panel.y() + HEADER_H;
+        UiRect listR = new UiRect(panel.x() + 8.0F, top + 2.0F, LIST_W, panel.b() - top - 8.0F - 40.0F);
+        UiDraw.fill(c, listR.outset(2.0F), UiTheme.R_MD, UiTheme.INSET);
+        if (vouchers.isEmpty()) UiText.left(c, noneText, false, UiTheme.FS_SMALL, UiTheme.TEXT_MUTE, listR.x() + 4.0F, listR.y() + 8.0F, listR.w() - 8.0F);
+        listScroll.list(f, listR, vouchers.size(), 16.0F, 2.0F, (fr, i, r) -> {
             VoucherType v = vouchers.get(i);
-            int y = top + 22 + i * ROW_H;
-            if (y + ROW_H > top + H - 44) break;
-            if (v.id == edit.id) g.fill(left + 6, y, left + 6 + LIST_W, y + ROW_H, C_SEL);
-            g.fill(left + 8, y + 3, left + 16, y + 11, 0xFF000000 | v.color);
-            g.drawString(font, font.plainSubstrByWidth(v.name, LIST_W - 16), left + 20, y + 3, v.enabled ? C_TEXT : C_DIM, false);
-        }
-        if (vouchers.isEmpty()) g.drawString(font, Component.translatable("gui.lottery.vouchers.none"), left + 8, top + 24, C_DIM, false);
+            UiWidgets.row(fr, "v" + i, r, v.id == edit.id, UiTheme.opaque(v.color), () -> {
+                edit = v.copy();
+                dirty = false;
+                syncName();
+            });
+            UiDraw.fill(fr.canvas(), r.x() + 8.0F, r.cy() - 3.5F, 7.0F, 7.0F, 2.0F, UiTheme.opaque(v.color));
+            UiText.left(fr.canvas(), UiText.sanitize(v.name), false, UiTheme.FS_BODY, v.enabled ? UiTheme.TEXT : UiTheme.TEXT_MUTE, r.x() + 19.0F, r.cy(), r.w() - 22.0F);
+        });
+        UiWidgets.button(f, "new", new UiRect(listR.x(), panel.b() - 8.0F - 36.0F, LIST_W, 16.0F), newText, Kind.SECONDARY, true, () -> newVoucher());
+        UiWidgets.button(f, "back", new UiRect(listR.x(), panel.b() - 8.0F - 16.0F, LIST_W, 16.0F), backText, Kind.GHOST, true,
+                () -> ClientPacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.MENU)));
 
-        Component header = edit.id > 0 ? Component.translatable("gui.lottery.terminal.editing_named", edit.id, edit.name)
-                : Component.translatable("gui.lottery.vouchers.unsaved");
-        g.drawString(font, header, rx, top + 9, C_ACCENT, false);
-        if (dirty) g.drawString(font, "*", rx + font.width(header) + 3, top + 9, C_BAD, false);
+        float rx = listR.r() + 14.0F, rw = panel.r() - 8.0F - rx;
+        UiRect form = new UiRect(rx - 4.0F, top + 2.0F, rw + 4.0F, panel.b() - top - 10.0F);
+        UiWidgets.card(f, form, UiTheme.R_MD, UiTheme.SURFACE, UiTheme.BORDER);
+        float y = form.y() + 10.0F;
+        String header = edit.id > 0 ? Component.translatable("gui.lottery.terminal.editing_named", edit.id, UiText.sanitize(edit.name)).getString() : unsavedText;
+        float hw = UiText.left(c, header, true, UiTheme.FS_LABEL, UiTheme.ACCENT, rx + 4.0F, y, rw - 20.0F);
+        if (dirty) UiText.left(c, "*", true, UiTheme.FS_LABEL, UiTheme.DANGER, rx + 8.0F + hw, y, 10.0F);
         if (edit.id > 0) {
-            g.drawString(font, Component.translatable("gui.lottery.vouchers.stats", edit.issued, edit.spent), rx, top + 24, C_DIM, false);
+            UiText.left(c, Component.translatable("gui.lottery.vouchers.stats", edit.issued, edit.spent).getString(), false, UiTheme.FS_SMALL,
+                    UiTheme.TEXT_DIM, rx + 4.0F, y + 13.0F, rw - 8.0F);
         }
-        g.drawString(font, Component.translatable("gui.lottery.terminal.name"), rx, top + 47, C_TEXT, false);
-        g.drawString(font, Component.translatable("gui.lottery.vouchers.color"), rx, top + 66, C_TEXT, false);
+        y += 34.0F;
+        UiText.left(c, nameLabel, false, UiTheme.FS_BODY, UiTheme.TEXT, rx + 4.0F, y + 8.0F, 40.0F);
+        nameBox.draw(f, "name", new UiRect(rx + 46.0F, y, Math.min(170.0F, rw - 54.0F), 16.0F));
+        y += 24.0F;
+        UiText.left(c, colorLabel, false, UiTheme.FS_BODY, UiTheme.TEXT, rx + 4.0F, y + 6.5F, 40.0F);
         for (int i = 0; i < VoucherType.PALETTE.length; i++) {
-            int x = rx + 40 + i * (SWATCH + 2), y = top + 64;
-            boolean selected = VoucherType.PALETTE[i] == edit.color;
-            g.fill(x - 1, y - 1, x + SWATCH + 1, y + SWATCH + 1, selected ? 0xFFFFFFFF : 0xFF15171B);
-            g.fill(x, y, x + SWATCH, y + SWATCH, 0xFF000000 | VoucherType.PALETTE[i]);
+            UiRect sw = new UiRect(rx + 46.0F + i * (SWATCH + 2.0F), y, SWATCH, SWATCH);
+            boolean sel = VoucherType.PALETTE[i] == edit.color;
+            float h = f.anims().hover("sw" + i, f.hover(sw));
+            UiDraw.fill(c, sw.outset(sel ? 1.5F : 0.0F), 3.0F, sel ? 0xFFFFFFFF : 0x00000000);
+            UiDraw.fill(c, sw.inset(-h), 2.5F, UiTheme.opaque(VoucherType.PALETTE[i]));
+            final int color = VoucherType.PALETTE[i];
+            f.input().add("sw" + i, sw, () -> {
+                edit.color = color;
+                dirty = true;
+            });
         }
-        g.drawString(font, Component.translatable("gui.lottery.terminal.state"), rx, top + 87, C_TEXT, false);
-        g.fill(rx, top + 108, left + W - 8, top + 109, C_BORDER);
-        g.drawString(font, Component.translatable("gui.lottery.terminal.count"), rx, top + 125, C_TEXT, false);
-
-        int y = top + 146;
-        for (String key : new String[]{"gui.lottery.vouchers.help1", "gui.lottery.vouchers.help2", "gui.lottery.vouchers.help3"}) {
-            for (var line : font.split(Component.translatable(key), left + W - 8 - rx)) {
-                g.drawString(font, line, rx, y, C_DIM, false);
-                y += 10;
-            }
+        y += 23.0F;
+        UiText.left(c, stateLabel, false, UiTheme.FS_BODY, UiTheme.TEXT, rx + 4.0F, y + 8.0F, 40.0F);
+        String stText = t(edit.enabled ? "gui.lottery.terminal.enabled" : "gui.lottery.terminal.disabled");
+        UiWidgets.button(f, "enable", new UiRect(rx + 46.0F, y, 70.0F, 16.0F), stText, edit.enabled ? Kind.SECONDARY : Kind.GHOST, true, () -> {
+            edit.enabled = !edit.enabled;
+            dirty = true;
+        });
+        UiWidgets.button(f, "save", new UiRect(rx + 124.0F, y, 60.0F, 16.0F), saveText, Kind.PRIMARY, true, this::save);
+        y += 24.0F;
+        UiWidgets.divider(f, rx + 4.0F, y - 4.0F, rw - 8.0F);
+        UiText.left(c, countLabel, false, UiTheme.FS_BODY, UiTheme.TEXT, rx + 4.0F, y + 10.0F, 44.0F);
+        countBox.draw(f, "count", new UiRect(rx + 50.0F, y + 2.0F, 44.0F, 16.0F));
+        UiWidgets.button(f, "gen", new UiRect(rx + 102.0F, y + 2.0F, 60.0F, 16.0F), genText, Kind.SECONDARY, true, this::generate);
+        y += 28.0F;
+        for (String h : help) {
+            UiText.left(c, h, false, UiTheme.FS_SMALL, UiTheme.TEXT_DIM, rx + 4.0F, y, rw - 8.0F);
+            y += 10.0F;
         }
-        g.drawString(font, Language.getInstance().getVisualOrder(font.substrByWidth(status, W - LIST_W - 24)), rx, top + H - 14, statusColor, false);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
+        UiText.left(c, status, false, UiTheme.FS_SMALL, statusColor, rx + 4.0F, form.b() - 8.0F, rw - 8.0F);
     }
 }

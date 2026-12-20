@@ -7,8 +7,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
 
-import java.util.List;
+import java.util.function.Consumer;
 
 /** An unscratched ticket. Carries only its type number, so all tickets of one type stack together. */
 public class ScratchTicketItem extends Item {
@@ -38,13 +39,13 @@ public class ScratchTicketItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, Consumer<Component> tooltip, TooltipFlag flag) {
         int id = typeOf(stack);
         if (id <= 0) {
-            tooltip.add(Component.translatable("tooltip.lottery.ticket.invalid").withStyle(ChatFormatting.RED));
+            tooltip.accept(Component.translatable("tooltip.lottery.ticket.invalid").withStyle(ChatFormatting.RED));
             return;
         }
-        tooltip.add(Component.translatable("tooltip.lottery.ticket.type", id).withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("tooltip.lottery.ticket.hint").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.lottery.ticket.type", id).withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.translatable("tooltip.lottery.ticket.hint").withStyle(ChatFormatting.DARK_GRAY));
     }
 }

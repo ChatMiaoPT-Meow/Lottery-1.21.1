@@ -18,8 +18,10 @@ import com.chatmiao.lottery.item.WinTicketData;
 import com.chatmiao.lottery.item.WinningTicketItem;
 import com.chatmiao.lottery.logic.ScratchRound;
 import com.chatmiao.lottery.network.Payloads;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -46,21 +48,25 @@ public final class ScreenshotDemo {
      * Recording mode (-Dlottery.record=true): plays three sequences and saves one frame per tick
      * (rec_g_* gacha ten-pull, rec_c_* case opening, rec_s_* scratch finale) for an animated preview.
      */
+    private static void setHideGui(Minecraft mc, boolean hidden) {
+        if (mc.gui.hud.isHidden() != hidden) mc.gui.hud.toggle();
+    }
+
     private static void record(Minecraft mc) {
         ticks++;
         if (ticks > 90) parkMouse(mc);
         if (ticks == 20) setupWorld(mc);
-        if (ticks == 60) mc.options.hideGui = true;
+        if (ticks == 60) setHideGui(mc, true);
         // --- gacha: vouchers fly → summon → deal → flip → showcase → result wall
         if (ticks == 100) {
             com.chatmiao.lottery.data.VoucherNames.replaceAll(java.util.Map.of(
                     1, new com.chatmiao.lottery.data.VoucherNames.Info("星辉券", 0xF0A020),
                     2, new com.chatmiao.lottery.data.VoucherNames.Info("限定券", 0x9B59D0)));
-            mc.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()));
+            mc.gui.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()));
             parkMouse(mc);
         }
         if (ticks == 110) pressLabel(mc, Component.translatable("gui.lottery.hub.pull_multi", 10, 9).getString());
-        if (ticks == 118) mc.setScreen(new com.chatmiao.lottery.client.SummonScreen(new Payloads.HubState(cardRound(), true, 1, 9, true, NEW_MASK)));
+        if (ticks == 118) mc.gui.setScreen(new com.chatmiao.lottery.client.SummonScreen(new Payloads.HubState(cardRound(), true, 1, 9, true, NEW_MASK)));
         if (ticks == 252) press(mc, "gui.lottery.cards.flip_all");
         frame(mc, "g", 104, 480);
         // --- case opening
@@ -78,11 +84,188 @@ public final class ScreenshotDemo {
         if (ticks == 732) press(mc, "gui.lottery.scratch.reveal_all");
         frame(mc, "s", 722, 795);
         // --- single pull: silver lead-in beats → pause → the gold one → its card
-        if (ticks == 810) mc.setScreen(new com.chatmiao.lottery.client.SummonScreen(
+        if (ticks == 810) mc.gui.setScreen(new com.chatmiao.lottery.client.SummonScreen(
                 new Payloads.HubState(singleRound(), true, 1, 1, true, 1L)));
         if (ticks == 925) press(mc, "gui.lottery.cards.flip_all");
         frame(mc, "u", 810, 1000);
         if (ticks == 1015) mc.stop();
+    }
+
+    // ------------------------------------------------------------------ UI migration check (-Dlottery.uidemo=true)
+
+    private record UiCfg(String id, int w, int h, int gui) {}
+
+    private record UiStep(int delay, java.util.function.Consumer<Minecraft> run) {}
+
+    private static java.util.List<UiStep> uiSteps;
+    private static int uiIndex, uiWait;
+
+    private static void uiDemo(Minecraft mc) {
+        ticks++;
+        if (ticks == 20) {
+            setupWorld(mc);
+            setHideGui(mc, false);
+            com.chatmiao.lottery.data.VoucherNames.replaceAll(java.util.Map.of(
+                    1, new com.chatmiao.lottery.data.VoucherNames.Info("星辉券", 0xF0A020),
+                    2, new com.chatmiao.lottery.data.VoucherNames.Info("限定券", 0x9B59D0)));
+            uiSteps = buildUiSteps();
+        }
+        if (uiSteps == null) return;
+        if (uiWait > 0) {
+            uiWait--;
+            return;
+        }
+        if (uiIndex >= uiSteps.size()) {
+            mc.stop();
+            return;
+        }
+        UiStep s = uiSteps.get(uiIndex++);
+        parkMouse(mc);
+        s.run().accept(mc);
+        uiWait = s.delay();
+    }
+
+    private static ScratchRound wishRound(int tier, boolean rad) {
+        ScratchRound r = cardRound();
+        r.michiMode = true;
+        r.draws = List.of(prize(Items.DIAMOND, 2, tier));
+        r.radianceMask = rad ? 1L : 0L;
+        r.upMask = 1L;
+        return r;
+    }
+
+    private static java.util.List<UiStep> ritualSteps() {
+        java.util.List<UiStep> out = new java.util.ArrayList<>();
+        UiCfg c = new UiCfg("1080a", 1920, 1080, 0);
+        out.add(new UiStep(12, mc -> resizeTo(mc, c)));
+        out.add(new UiStep(6, mc -> mc.resizeGui()));
+        out.add(new UiStep(60, mc -> mc.gui.setScreen(PlayScreen.create(new Payloads.HubState(cardRound(), true, 1, 9, true, NEW_MASK)))));
+        out.add(new UiStep(11, mc -> mc.gui.screen().keyPressed(new KeyEvent(InputConstants.KEY_SPACE, 0, 0))));
+        out.add(new UiStep(30, mc -> shot(mc, "rit_cards_flip")));
+        out.add(new UiStep(4, mc -> {
+            ScratchRound r = cardRound();
+            r.revealedMask = r.allMask();
+            mc.gui.setScreen(PlayScreen.create(new Payloads.HubState(r, true, 1, 9, true, NEW_MASK)));
+        }));
+        out.add(new UiStep(50, mc -> shot(mc, "rit_wall")));
+        out.add(new UiStep(4, mc -> mc.gui.setScreen(PlayScreen.create(new Payloads.HubState(caseRound(), true, 1, 9, true, NEW_MASK)))));
+        out.add(new UiStep(30, mc -> shot(mc, "rit_case_idle")));
+        out.add(new UiStep(4, mc -> mc.gui.screen().keyPressed(new KeyEvent(InputConstants.KEY_SPACE, 0, 0))));
+        out.add(new UiStep(50, mc -> shot(mc, "rit_case_spin")));
+        out.add(new UiStep(34, mc -> mc.gui.setScreen(new com.chatmiao.lottery.client.SummonScreen(new Payloads.HubState(wishRound(5, true), true, 1, 1, true, 1L)))));
+        out.add(new UiStep(4, mc -> shot(mc, "rit_a_summon")));
+        out.add(new UiStep(56, mc -> mc.gui.setScreen(new com.chatmiao.lottery.client.MythicScreen(null, List.of(new com.chatmiao.lottery.client.MythicScreen.Entry(prize(Items.NETHER_STAR, 1, 5), false, true, false)), null))));
+        out.add(new UiStep(4, mc -> shot(mc, "rit_a_mythic")));
+        out.add(new UiStep(160, mc -> mc.gui.setScreen(new com.chatmiao.lottery.client.WishRevealScreen(new Payloads.HubState(wishRound(3, true), true, 1, 1, true, 1L)))));
+        out.add(new UiStep(4, mc -> shot(mc, "rit_a_reveal")));
+        out.add(new UiStep(4, mc -> mc.gui.setScreen(null)));
+        return out;
+    }
+
+    private static java.util.List<com.chatmiao.lottery.data.PrizePool> samplePrizePools() {
+        com.chatmiao.lottery.data.PrizePool p1 = new com.chatmiao.lottery.data.PrizePool();
+        p1.id = 1;
+        p1.name = "星辰限定池";
+        p1.items.addAll(pool("神话", 1, 5, new Object[][]{{Items.NETHER_STAR, 10, 1, 1}, {Items.DIAMOND, 30, 2, 5}, {Items.EMERALD, 60, 4, 12}}).items);
+        com.chatmiao.lottery.data.PrizePool p2 = new com.chatmiao.lottery.data.PrizePool();
+        p2.id = 2;
+        p2.name = "日常物资池";
+        p2.items.addAll(pool("普通", 50, 0, new Object[][]{{Items.IRON_INGOT, 60, 8, 16}, {Items.GOLD_INGOT, 25, 4, 8}, {Items.BREAD, 40, 16, 32}}).items);
+        return List.of(p1, p2);
+    }
+
+    private static java.util.List<UiStep> adminSteps() {
+        java.util.List<UiStep> out = new java.util.ArrayList<>();
+        UiCfg[] cfgs = {
+                new UiCfg("1080a", 1920, 1080, 0),
+                new UiCfg("640x360", 854, 480, 2),
+        };
+        for (UiCfg c : cfgs) {
+            out.add(new UiStep(12, mc -> resizeTo(mc, c)));
+            out.add(new UiStep(6, mc -> mc.resizeGui()));
+            // 1. TerminalScreen (tabs + confirm modal)
+            out.add(new UiStep(24, mc -> mc.gui.setScreen(new TerminalScreen(
+                    new Payloads.OpenTerminal(hubTypes(), sampleVouchers(), samplePrizePools(), 6, 1000, true, "星币")))));
+            out.add(new UiStep(10, mc -> shot(mc, "adm_" + c.id() + "_terminal_basic")));
+            out.add(new UiStep(8, mc -> ((TerminalScreen) mc.gui.screen()).demo(1, "星", 0)));
+            out.add(new UiStep(12, mc -> shot(mc, "adm_" + c.id() + "_terminal_pools")));
+            out.add(new UiStep(8, mc -> ((TerminalScreen) mc.gui.screen()).demo(2, "", 0)));
+            out.add(new UiStep(12, mc -> shot(mc, "adm_" + c.id() + "_terminal_style")));
+            if (c.id().equals("1080a")) {
+                out.add(new UiStep(8, mc -> ((TerminalScreen) mc.gui.screen()).demo(3, "", 0)));
+                out.add(new UiStep(12, mc -> shot(mc, "adm_" + c.id() + "_terminal_hub")));
+                out.add(new UiStep(8, mc -> ((TerminalScreen) mc.gui.screen()).demoOpenConfirm()));
+                out.add(new UiStep(14, mc -> shot(mc, "adm_" + c.id() + "_terminal_confirm")));
+            }
+            // 2. RewardConfiguratorScreen (Michi workbench + dropdown + rules tab)
+            out.add(new UiStep(24, mc -> {
+                var cfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(com.chatmiao.lottery.logic.MichiPresets.CHARACTER_LIMITED);
+                cfg.typeId = 6;
+                mc.gui.setScreen(new com.chatmiao.lottery.client.RewardConfiguratorScreen(
+                        new Payloads.OpenMichiConfig(hubTypes(), sampleVouchers(), List.of("01_character_up.json", "02_weapon_fate.json"), cfg, 6, true, "星币")));
+            }));
+            out.add(new UiStep(12, mc -> ((com.chatmiao.lottery.client.RewardConfiguratorScreen) mc.gui.screen()).demo(0, c.id().equals("1080a"))));
+            out.add(new UiStep(14, mc -> shot(mc, "adm_" + c.id() + "_michi_bucket")));
+            out.add(new UiStep(10, mc -> ((com.chatmiao.lottery.client.RewardConfiguratorScreen) mc.gui.screen()).demo(5, false)));
+            out.add(new UiStep(14, mc -> shot(mc, "adm_" + c.id() + "_michi_rules")));
+            // 3. PrizePoolScreen (pools + registry item search)
+            out.add(new UiStep(24, mc -> mc.gui.setScreen(new com.chatmiao.lottery.client.PrizePoolScreen(
+                    new Payloads.OpenPrizePools(samplePrizePools(), java.util.Map.of(1, List.of("星辉十连", "龙之宝箱")), 1)))));
+            out.add(new UiStep(10, mc -> ((com.chatmiao.lottery.client.PrizePoolScreen) mc.gui.screen()).demo("锭", 0)));
+            out.add(new UiStep(14, mc -> shot(mc, "adm_" + c.id() + "_prizepool")));
+            out.add(new UiStep(4, mc -> mc.gui.setScreen(null)));
+        }
+        return out;
+    }
+
+    private static java.util.List<UiStep> buildUiSteps() {
+        if (System.getenv("LOTTERY_UIDEMO_ADMIN") != null) return adminSteps();
+        if (System.getenv("LOTTERY_UIDEMO_RITUAL") != null) return ritualSteps();
+        String only = System.getProperty("lottery.uidemo.only", "");
+        UiCfg[] cfgs = {
+                new UiCfg("1080a", 1920, 1080, 0),
+                new UiCfg("1080g3", 1920, 1080, 3),
+                new UiCfg("720g2", 1280, 720, 2),
+                new UiCfg("640x360", 854, 480, 2),
+        };
+        java.util.List<UiStep> out = new java.util.ArrayList<>();
+        for (UiCfg c : cfgs) {
+            if (!only.isEmpty() && !only.contains(c.id())) continue;
+            out.add(new UiStep(12, mc -> resizeTo(mc, c)));
+            out.add(new UiStep(6, mc -> mc.resizeGui()));
+            out.add(new UiStep(40, mc -> mc.gui.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()))));
+            out.add(new UiStep(4, mc -> shot(mc, "ui_" + c.id() + "_gacha")));
+            out.add(new UiStep(30, mc -> ((com.chatmiao.lottery.client.GachaScreen) mc.gui.screen()).demoOpenDetails(0)));
+            out.add(new UiStep(4, mc -> shot(mc, "ui_" + c.id() + "_odds")));
+            out.add(new UiStep(8, mc -> ((com.chatmiao.lottery.client.GachaScreen) mc.gui.screen()).demoOpenDetails(1)));
+            out.add(new UiStep(4, mc -> ((com.chatmiao.lottery.client.GachaScreen) mc.gui.screen()).setHistory(sampleHistory())));
+            out.add(new UiStep(20, mc -> shot(mc, "ui_" + c.id() + "_history")));
+            out.add(new UiStep(8, mc -> ((com.chatmiao.lottery.client.GachaScreen) mc.gui.screen()).demoOpenDetails(2)));
+            out.add(new UiStep(20, mc -> shot(mc, "ui_" + c.id() + "_fate")));
+            out.add(new UiStep(20, mc -> ((com.chatmiao.lottery.client.GachaScreen) mc.gui.screen()).demoCloseModal()));
+            out.add(new UiStep(8, mc -> ((com.chatmiao.lottery.client.GachaScreen) mc.gui.screen()).demoOpenTopup(true)));
+            out.add(new UiStep(20, mc -> shot(mc, "ui_" + c.id() + "_topup")));
+            out.add(new UiStep(4, mc -> mc.gui.setScreen(null)));
+            if (c.id().equals("1080a") || c.id().equals("720g2")) {
+                out.add(new UiStep(30, mc -> mc.gui.setScreen(new UiGalleryScreen())));
+                out.add(new UiStep(14, mc -> shot(mc, "ui_" + c.id() + "_gallery_a")));
+                out.add(new UiStep(6, mc -> {
+                    UiGalleryScreen g = (UiGalleryScreen) mc.gui.screen();
+                    g.demoToggle();
+                    g.demoScratch();
+                }));
+                out.add(new UiStep(10, mc -> shot(mc, "ui_" + c.id() + "_gallery_b")));
+                out.add(new UiStep(8, mc -> ((UiGalleryScreen) mc.gui.screen()).demoOpenDropdown()));
+                out.add(new UiStep(14, mc -> shot(mc, "ui_" + c.id() + "_gallery_dropdown")));
+            }
+        }
+        return out;
+    }
+
+    private static void resizeTo(Minecraft mc, UiCfg c) {
+        org.lwjgl.sdl.SDLVideo.SDL_SetWindowSize(mc.getWindow().handle(), c.w(), c.h());
+        mc.options.guiScale().set(c.gui());
+        LotteryMod.LOGGER.info("demo: resize {} -> {}x{} gui {}", c.id(), c.w(), c.h(), c.gui());
     }
 
     private static void frame(Minecraft mc, String seq, int from, int to) {
@@ -95,7 +278,7 @@ public final class ScreenshotDemo {
      * enough (screens read MouseHandler's cached position), so the cached position is set too. Dev-only code.
      */
     private static void parkMouse(Minecraft mc) {
-        org.lwjgl.glfw.GLFW.glfwSetCursorPos(mc.getWindow().getWindow(), 2, 2);
+        org.lwjgl.sdl.SDLMouse.SDL_WarpMouseInWindow(mc.getWindow().handle(), 2.0F, 2.0F);
         try {
             for (String name : new String[]{"xpos", "ypos"}) {
                 var f = net.minecraft.client.MouseHandler.class.getDeclaredField(name);
@@ -114,6 +297,10 @@ public final class ScreenshotDemo {
             if (mc.player != null && mc.level != null) record(mc);
             return;
         }
+        if (Boolean.getBoolean("lottery.uidemo")) {
+            if (mc.player != null && mc.level != null) uiDemo(mc);
+            return;
+        }
         if (!Boolean.getBoolean("lottery.demo")) return;
         if (mc.player == null || mc.level == null) return;
         ticks++;
@@ -122,37 +309,32 @@ public final class ScreenshotDemo {
             case 80 -> shot(mc, "1_world");
             case 82 -> closeUp(mc);
             case 86 -> shot(mc, "1b_kiosk");
-            case 87 -> {
-                mc.getSingleplayerServer().overworld().setDayTime(18000);
-                mc.level.setDayTime(18000);
-            }
+            case 87 -> setDemoTime(mc, 18000);
             case 96 -> shot(mc, "1c_kiosk_night");
             case 97 -> {
-                mc.getSingleplayerServer().overworld().setDayTime(6000);
-                mc.level.setDayTime(6000);
+                setDemoTime(mc, 6000);
                 tableCloseUp(mc);
             }
             case 103 -> shot(mc, "1d_table");
             case 104 -> {
-                mc.level.setDayTime(6000);
-                mc.options.hideGui = false;
-                mc.getSingleplayerServer().overworld().setDayTime(6000);
-                mc.setScreen(new TerminalScreen(new Payloads.OpenTerminal(sampleTypes(), 2, 1000)));
+                setDemoTime(mc, 6000);
+                setHideGui(mc, false);
+                mc.gui.setScreen(new TerminalScreen(new Payloads.OpenTerminal(sampleTypes(), 2, 1000)));
             }
             case 110 -> shot(mc, "2_terminal");
             // pools tab: search for "锭" and select the 2nd item of the pool
             case 112 -> {
-                if (mc.screen instanceof TerminalScreen ts) ts.demo(1, "锭", 1);
+                if (mc.gui.screen() instanceof TerminalScreen ts) ts.demo(1, "锭", 1);
             }
             case 118 -> shot(mc, "2b_terminal_edit");
             // style tab for each play style
-            case 120 -> mc.setScreen(new TerminalScreen(new Payloads.OpenTerminal(sampleTypes(), 4, 1000)));
+            case 120 -> mc.gui.setScreen(new TerminalScreen(new Payloads.OpenTerminal(sampleTypes(), 4, 1000)));
             case 122 -> press(mc, "gui.lottery.terminal.tab_style");
             case 128 -> shot(mc, "2c_style_match");
-            case 130 -> mc.setScreen(new TerminalScreen(new Payloads.OpenTerminal(sampleTypes(), 5, 1000)));
+            case 130 -> mc.gui.setScreen(new TerminalScreen(new Payloads.OpenTerminal(sampleTypes(), 5, 1000)));
             case 132 -> press(mc, "gui.lottery.terminal.tab_style");
             case 138 -> shot(mc, "2d_style_case");
-            case 140 -> mc.setScreen(new TerminalScreen(new Payloads.OpenTerminal(sampleTypes(), 6, 1000)));
+            case 140 -> mc.gui.setScreen(new TerminalScreen(new Payloads.OpenTerminal(sampleTypes(), 6, 1000)));
             case 142 -> press(mc, "gui.lottery.terminal.tab_style");
             case 148 -> shot(mc, "2e_style_cards");
             // classic 3×3
@@ -197,41 +379,41 @@ public final class ScreenshotDemo {
                 com.chatmiao.lottery.data.VoucherNames.replaceAll(java.util.Map.of(
                         1, new com.chatmiao.lottery.data.VoucherNames.Info("星辉券", 0xF0A020),
                         2, new com.chatmiao.lottery.data.VoucherNames.Info("限定券", 0x9B59D0)));
-                mc.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()));
+                mc.gui.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()));
             }
             case 570 -> shot(mc, "11_gacha");
             case 572 -> press(mc, "gui.lottery.hub.odds");
             case 578 -> shot(mc, "11b_gacha_odds");
-            case 580 -> mc.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()));
+            case 580 -> mc.gui.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()));
             case 582 -> press(mc, "gui.lottery.hub.history");
             case 584 -> {
-                if (mc.screen instanceof com.chatmiao.lottery.client.GachaScreen gs) gs.setHistory(sampleHistory());
+                if (mc.gui.screen() instanceof com.chatmiao.lottery.client.GachaScreen gs) gs.setHistory(sampleHistory());
             }
             case 590 -> shot(mc, "11c_gacha_history");
-            case 592 -> mc.setScreen(new com.chatmiao.lottery.client.VoucherScreen(new Payloads.OpenVouchers(sampleVouchers(), 1, 1000)));
+            case 592 -> mc.gui.setScreen(new com.chatmiao.lottery.client.VoucherScreen(new Payloads.OpenVouchers(sampleVouchers(), 1, 1000)));
             case 598 -> shot(mc, "12_vouchers");
-            case 600 -> mc.setScreen(new TerminalScreen(new Payloads.OpenTerminal(hubTypes(), sampleVouchers(), 6, 1000)));
+            case 600 -> mc.gui.setScreen(new TerminalScreen(new Payloads.OpenTerminal(hubTypes(), sampleVouchers(), 6, 1000)));
             case 602 -> press(mc, "gui.lottery.terminal.tab_hub");
             case 608 -> shot(mc, "2f_terminal_hub");
             // pull: vouchers fly into the button → summon (meteor, impact, rays) → result wall with NEW badges
-            case 610 -> mc.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()));
+            case 610 -> mc.gui.setScreen(new com.chatmiao.lottery.client.GachaScreen(hubData()));
             case 616 -> pressLabel(mc, Component.translatable("gui.lottery.hub.pull_multi", 10, 9).getString());
             case 621 -> shot(mc, "14a_voucher_fly");
-            case 624 -> mc.setScreen(new com.chatmiao.lottery.client.SummonScreen(new Payloads.HubState(cardRound(), true, 1, 9, true, NEW_MASK)));
+            case 624 -> mc.gui.setScreen(new com.chatmiao.lottery.client.SummonScreen(new Payloads.HubState(cardRound(), true, 1, 9, true, NEW_MASK)));
             case 634 -> shot(mc, "14b_summon_meteor");
             case 651 -> shot(mc, "14c_summon_impact");
             case 658 -> shot(mc, "14d_summon_rays");
             case 672 -> {
                 ScratchRound r = cardRound();
                 r.revealedMask = r.allMask();
-                mc.setScreen(PlayScreen.create(new Payloads.HubState(r, true, 1, 9, true, NEW_MASK)));
+                mc.gui.setScreen(PlayScreen.create(new Payloads.HubState(r, true, 1, 9, true, NEW_MASK)));
             }
             case 720 -> shot(mc, "13_gacha_result");
-            case 730 -> mc.setScreen(new RedeemScreen(new Payloads.OpenRedeem(BlockPos.ZERO, List.of(
+            case 730 -> mc.gui.setScreen(new RedeemScreen(new Payloads.OpenRedeem(BlockPos.ZERO, List.of(
                     new Payloads.RedeemEntry("W2-ABCDEFGH", "夏日限定"), new Payloads.RedeemEntry("W2-JKLMNPQR", "夏日限定")))));
             case 750 -> shot(mc, "6_redeem_box");
             case 760 -> {
-                if (mc.screen instanceof RedeemScreen rs) {
+                if (mc.gui.screen() instanceof RedeemScreen rs) {
                     rs.onResult(new Payloads.RedeemResult(List.of(
                             new Prize(new ItemStack(Items.DIAMOND), 5), new Prize(new ItemStack(Items.GOLD_INGOT), 12)), List.of()));
                 }
@@ -314,7 +496,7 @@ public final class ScreenshotDemo {
     }
 
     private static void open(Minecraft mc, ScratchRound round, int stock) {
-        mc.setScreen(PlayScreen.create(new Payloads.ScratchState(BlockPos.ZERO, round, stock)));
+        mc.gui.setScreen(PlayScreen.create(new Payloads.ScratchState(BlockPos.ZERO, round, stock)));
     }
 
     /** Sample "NEW" draws in {@link #cardRound()}: the diamond, emerald and nether star. */
@@ -325,10 +507,18 @@ public final class ScreenshotDemo {
         pressLabel(mc, Component.translatable(key).getString());
     }
 
+    private static void setDemoTime(Minecraft mc, int time) {
+        var srv = mc.getSingleplayerServer();
+        if (srv != null) {
+            srv.execute(() -> srv.getCommands().performPrefixedCommand(srv.createCommandSourceStack(), "time set " + time));
+        }
+    }
+
     private static void pressLabel(Minecraft mc, String label) {
-        for (var w : mc.screen.children()) {
+        if (mc.gui.screen() == null) return;
+        for (var w : mc.gui.screen().children()) {
             if (w instanceof Button b && b.visible && b.active && b.getMessage().getString().equals(label)) {
-                b.onPress();
+                b.onPress(new KeyEvent(InputConstants.KEY_SPACE, 0, 0));
                 return;
             }
         }
@@ -336,17 +526,17 @@ public final class ScreenshotDemo {
     }
 
     private static void shot(Minecraft mc, String name) {
-        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> LotteryMod.LOGGER.info("demo screenshot {}", name));
+        Screenshot.grab(mc.gameDirectory, name + ".png", mc.gameRenderer.mainRenderTarget(), 1, msg -> LotteryMod.LOGGER.info("demo screenshot {}", name));
     }
 
     private static void setupWorld(Minecraft mc) {
         ServerLevel level = mc.getSingleplayerServer().overworld();
         ServerPlayer sp = mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
         BlockPos base = sp.blockPosition();
-        level.setDayTime(6000);
+        setDemoTime(mc, 6000);
         sp.setYRot(180);
         sp.setXRot(25);
-        sp.connection.teleport(base.getX() + 0.5, base.getY(), base.getZ() + 0.5, 180, 25);
+        sp.teleportTo(level, base.getX() + 0.5, base.getY(), base.getZ() + 0.5, java.util.Set.of(), 180, 25, false);
         BlockPos front = base.north(3);
         var table = ModRegistry.SCRATCH_TABLE.get().defaultBlockState().setValue(ScratchTableBlock.FACING, net.minecraft.core.Direction.SOUTH);
         level.setBlockAndUpdate(front.west(2), table);
@@ -364,21 +554,22 @@ public final class ScreenshotDemo {
         sp.getInventory().setItem(4, new ItemStack(ModRegistry.LOTTERY_TERMINAL.get()));
         sp.getInventory().setItem(5, com.chatmiao.lottery.item.VoucherItem.create(1, 37));
         sp.getInventory().setItem(6, com.chatmiao.lottery.item.VoucherItem.create(2, 3));
-        sp.getInventory().selected = 1;
+        sp.getInventory().setSelectedSlot(1);
         com.chatmiao.lottery.data.TicketNames.put(1, "幸运7");
         com.chatmiao.lottery.data.TicketNames.put(2, "夏日限定");
         com.chatmiao.lottery.data.TicketNames.put(3, "钻石狂欢");
-        mc.gui.setOverlayMessage(Component.literal("刮奖台 / 刮奖台(有票) / 彩票站"), false);
+        mc.gui.hud.setOverlayMessage(Component.literal("刮奖台 / 刮奖台(有票) / 彩票站"), false);
     }
 
     private static BlockPos kiosk;
     private static BlockPos tables;
 
     private static void tableCloseUp(Minecraft mc) {
+        ServerLevel level = mc.getSingleplayerServer().overworld();
         ServerPlayer sp = mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
         double x = tables.getX() + 0.5 + 1.2, z = tables.getZ() + 0.5 + 2.2;
         float yaw = (float) Math.toDegrees(Math.atan2(-(tables.getX() + 0.0 - x), tables.getZ() + 0.5 - z));
-        sp.connection.teleport(x, tables.getY(), z, yaw, 30);
+        sp.teleportTo(level, x, tables.getY(), z, java.util.Set.of(), yaw, 30, false);
     }
 
     private static void placeKiosk(ServerLevel level, BlockPos pos, net.minecraft.core.Direction facing) {
@@ -390,11 +581,12 @@ public final class ScreenshotDemo {
     }
 
     private static void closeUp(Minecraft mc) {
+        ServerLevel level = mc.getSingleplayerServer().overworld();
         ServerPlayer sp = mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
         double x = kiosk.getX() + 0.5 - 1.6, z = kiosk.getZ() + 0.5 + 2.4;
         float yaw = (float) Math.toDegrees(Math.atan2(-(kiosk.getX() + 0.5 - x), kiosk.getZ() + 0.5 - z));
-        sp.connection.teleport(x, kiosk.getY(), z, yaw, -8);
-        mc.options.hideGui = true;
+        sp.teleportTo(level, x, kiosk.getY(), z, java.util.Set.of(), yaw, -8, false);
+        setHideGui(mc, true);
     }
 
     private static List<TicketType> sampleTypes() {

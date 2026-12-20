@@ -75,12 +75,12 @@ public final class VoucherType {
 
     public static VoucherType load(CompoundTag tag) {
         VoucherType v = new VoucherType();
-        v.id = tag.getInt("id");
-        v.name = tag.getString("name");
-        v.color = tag.getInt("color");
-        v.enabled = !tag.contains("enabled") || tag.getBoolean("enabled");
-        v.issued = tag.getLong("issued");
-        v.spent = tag.getLong("spent");
+        v.id = tag.getIntOr("id", 0);
+        v.name = tag.getStringOr("name", "");
+        v.color = tag.getIntOr("color", PALETTE[3]);
+        v.enabled = tag.getBooleanOr("enabled", true);
+        v.issued = tag.getLongOr("issued", 0L);
+        v.spent = tag.getLongOr("spent", 0L);
         return v;
     }
 }

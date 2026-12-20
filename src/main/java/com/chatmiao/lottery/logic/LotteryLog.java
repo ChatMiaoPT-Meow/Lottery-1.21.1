@@ -45,11 +45,11 @@ public final class LotteryLog {
         Long last = LAST_WARN.get(player.getUUID());
         if (last != null && now - last < WARN_INTERVAL_MS) return;
         LAST_WARN.put(player.getUUID(), now);
-        log(player.server, "WARN", who(player) + " " + message);
+        log(player.level().getServer(), "WARN", who(player) + " " + message);
     }
 
     public static String who(ServerPlayer player) {
-        return player.getGameProfile().getName() + "(" + player.getUUID() + ")";
+        return player.getGameProfile().name() + "(" + player.getUUID() + ")";
     }
 
     /** "minecraft:diamond x5, minecraft:iron_ingot x12" */

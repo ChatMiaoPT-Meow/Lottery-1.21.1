@@ -1,52 +1,57 @@
 package com.chatmiao.lottery.client;
 
+import com.chatmiao.lottery.client.ui.UiDraw;
+import com.chatmiao.lottery.client.ui.UiFrame;
+import com.chatmiao.lottery.client.ui.UiMotion;
+import com.chatmiao.lottery.client.ui.UiRect;
+import com.chatmiao.lottery.client.ui.UiScreen;
+import com.chatmiao.lottery.client.ui.UiText;
+import com.chatmiao.lottery.client.ui.UiTheme;
+import com.chatmiao.lottery.client.ui.UiWidgets;
+import com.chatmiao.lottery.compat.ShopCompat;
 import com.chatmiao.lottery.data.Draw;
+import com.chatmiao.lottery.data.Prize;
 import com.chatmiao.lottery.data.Tier;
 import com.chatmiao.lottery.logic.ScratchRound;
 import com.chatmiao.lottery.network.Payloads;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.Mth;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 
 /**
- * Shared part of the three ticket GUIs (对号刮奖 / 开箱转盘 / 卡牌抽卡). Every result is already locked on the
- * server when the screen opens; subclasses only animate the reveal. Reveal progress is reported back so a
- * reopened screen continues where it left off.
+ * AtomLib base of the card / case ticket GUIs and the result wall (展示墙: 看票面 / 奖品 switch).
  * <p>
- * Common to all styles: the same title bar, an intro pop when a ticket appears, and — for winning tickets — a
- * prize summary that pops up over the ticket once everything is revealed (it can be hidden to look at the ticket).
+ * Layout: header (title, subtitle, wall tabs, close) / play area / note line / bottom bar. Subclasses implement
+ * {@link #layoutPlay}, {@link #drawPlay}, {@link #drawPlayBar}. All animation is time based ({@link #now()} seconds),
+ * the 20 Hz {@link #uiTick()} only drives logic, sounds and network.
  */
-public abstract class PlayScreen extends Screen {
-    private static final int INTRO_TICKS = 7;
-    private static final int TILE = 26, WALL_W = 30, WALL_H = 66;
+public abstract class PlayScreen extends UiScreen implements RoundScreen {
+    protected static final float NEVER = -1.0e9F;
+    private static final int WALL_W = 36, WALL_H = 64, TILE = 28;
 
-    /**
-     * Where the round comes from: a scratch table (pos + tickets left on it) or a gacha pull
-     * (prizes direct or as a winning ticket, and what "再抽一次" costs).
-     */
     public record Source(BlockPos pos, int stock, boolean hub, boolean direct, int voucherId, int againCost, boolean canAgain,
-                         long newMask) {
+                         long newMask, boolean shopLoaded, String currencyName, boolean directCurrency, long againCoinCost) {
         public static Source of(Payloads.ScratchState s) {
-            return new Source(s.pos(), s.stock(), false, false, 0, 0, false, 0);
+            return new Source(s.pos(), s.stock(), false, false, 0, 0, false, 0,
+                    false, ShopCompat.DEFAULT_CURRENCY, false, 0L);
         }
 
         public static Source of(Payloads.HubState s) {
-            return new Source(BlockPos.ZERO, 0, true, s.direct(), s.voucherId(), s.againCost(), s.canAgain(), s.newMask());
+            String cur = (s.currencyName() == null || s.currencyName().isBlank())
+                    ? ShopCompat.DEFAULT_CURRENCY : s.currencyName();
+            return new Source(BlockPos.ZERO, 0, true, s.direct(), s.voucherId(), s.againCost(), s.canAgain(), s.newMask(),
+                    s.shopLoaded(), cur, s.directCurrency(), s.againCoinCost());
         }
 
-        /** The draw at {@code index} is a first-time item for this player. */
         public boolean isNew(int index) {
             return index >= 0 && index < 64 && (newMask & (1L << index)) != 0;
         }
@@ -58,32 +63,39 @@ public abstract class PlayScreen extends Screen {
     protected int stock;
     protected boolean waiting;
     protected boolean finished;
-    /** Local reveal bits (see {@link ScratchRound#revealedMask}). */
     protected long revealed;
-
-    protected int panelW = 232, panelH = 234;
-    protected int left, top;
-    protected int ticks;
-    protected final List<Particle> particles = new ArrayList<>();
+    protected long showcased;
     protected final Random rnd = new Random();
 
-    /** Tick the current ticket appeared (intro animation). */
-    protected int introStart;
-    /** Tick the ticket was finished; far in the past when it was already finished on open. */
-    protected int finishedAt;
-    private int summaryAt = -1;
-    private int summaryShownAt = -1;
-    private boolean summaryHidden;
-    private boolean builtWithSummary;
+    /** Seconds when the round finished ({@link #NEVER} = not finished / loaded finished). */
+    protected float finishedAt = NEVER;
+    private float summaryAt = NEVER, summaryShownAt = NEVER;
+    private boolean summaryHidden, mythicPlayed, mythicAtEnd;
     private int summaryTilesSounded;
-    /** The end-of-ticket mythic check already ran for this ticket. */
-    private boolean mythicPlayed;
-    /** Draw-index bits whose mythic showcase already played (e.g. a card shown as it was flipped). */
-    protected long showcased;
-    /** The showcase that is playing was started at the end of the ticket (summary follows right after). */
-    private boolean mythicAtEnd;
-    private int sx, sy, sw, sh, sCols;
-    private final List<Button> overlayButtons = new ArrayList<>();
+
+    // layout cache
+    protected UiRect area = UiRect.EMPTY, noteRect = UiRect.EMPTY, barRect = UiRect.EMPTY;
+    private UiRect sumBox = UiRect.EMPTY;
+    private int sumCols;
+
+    // pre-formatted strings
+    private String title = "", subtitle = "", doneLabel = "", againLabel = "", bannerText = "", headline = "", sumSub = "", bpText = "", sumTitle = "";
+    protected String[] amountStr = new String[0], tierStr = new String[0], badgeStr = new String[0];
+    private String newStr = "", loadingStr = "", noWinStr = "—";
+    private String[] tabLabels = new String[0];
+    private int[] order = new int[0];
+    private int bestTier;
+    private boolean offerAgain, allowShop;
+
+    private final Runnable doneAct = () -> finish(false, false);
+    private final Runnable againAct = () -> finish(true, allowShop);
+
+    // particles (view units, seconds)
+    private static final int MAX_P = 260;
+    private final float[] ppx = new float[MAX_P], ppy = new float[MAX_P], pvx = new float[MAX_P], pvy = new float[MAX_P],
+            plife = new float[MAX_P], psz = new float[MAX_P];
+    private final int[] pcol = new int[MAX_P];
+    private int pn;
 
     protected PlayScreen(Source source, ScratchRound round) {
         super(Component.translatable("gui.lottery.scratch"));
@@ -91,16 +103,15 @@ public abstract class PlayScreen extends Screen {
         applyState(source, round);
     }
 
-    /** Picks the GUI for the round's play style. */
-    public static PlayScreen create(Payloads.ScratchState state) {
+    public static Screen create(Payloads.ScratchState state) {
         return create(Source.of(state), state.round());
     }
 
-    public static PlayScreen create(Payloads.HubState state) {
+    public static Screen create(Payloads.HubState state) {
         return create(Source.of(state), state.round());
     }
 
-    private static PlayScreen create(Source source, ScratchRound round) {
+    private static Screen create(Source source, ScratchRound round) {
         return switch (round.playStyle()) {
             case MATCH -> new ScratchScreen(source, round);
             case CASE -> new CaseScreen(source, round);
@@ -108,31 +119,32 @@ public abstract class PlayScreen extends Screen {
         };
     }
 
-    public BlockPos pos() {
-        return pos;
-    }
+    // ------------------------------------------------------------------ RoundScreen
 
-    public boolean isHub() {
-        return source.hub();
-    }
+    @Override public BlockPos pos() { return pos; }
 
-    /** True if this screen can show {@code state} in place (same table and same play style). */
+    @Override public boolean isHub() { return source.hub(); }
+
+    @Override
     public boolean accepts(Payloads.ScratchState state) {
         return !source.hub() && pos.equals(state.pos()) && state.round() != null && state.round().style == round.style;
     }
 
+    @Override
     public boolean accepts(Payloads.HubState state) {
         return source.hub() && state.round().style == round.style;
     }
 
+    @Override
     public void setState(Payloads.ScratchState state) {
         applyState(Source.of(state), state.round());
-        rebuildWidgets();
+        invalidateLayout();
     }
 
+    @Override
     public void setState(Payloads.HubState state) {
         applyState(Source.of(state), state.round());
-        rebuildWidgets();
+        invalidateLayout();
     }
 
     private void applyState(Source source, ScratchRound round) {
@@ -140,49 +152,110 @@ public abstract class PlayScreen extends Screen {
         this.round = round;
         stock = source.stock();
         waiting = false;
-        particles.clear();
+        pn = 0;
         revealed = round.revealedMask & round.allMask();
-        introStart = ticks;
-        summaryAt = -1;
-        summaryShownAt = -1;
+        summaryAt = NEVER;
+        summaryShownAt = NEVER;
         summaryHidden = false;
         summaryTilesSounded = 0;
         mythicPlayed = false;
         showcased = 0;
         onNewRound();
         finished = allRevealed();
-        finishedAt = -10_000;
-        if (finished && round.won()) summaryAt = ticks; // reopened a finished ticket: summary right away
+        finishedAt = NEVER;
+        if (finished && round.won()) summaryAt = now();
+        buildStrings();
     }
 
-    /** Reset per-ticket client state (called before layout is known; {@link #width} may still be 0). */
+    private void buildStrings() {
+        title = buildTitle().getString();
+        subtitle = (source.hub()
+                ? Component.translatable("gui.lottery.hub.sub", round.typeId, round.draws.size())
+                : Component.translatable("gui.lottery.scratch.sub", round.typeId, stock)).getString();
+        loadingStr = Component.translatable("gui.lottery.scratch.loading").getString();
+        newStr = Component.translatable("gui.lottery.summary.new").getString();
+        tabLabels = new String[]{Component.translatable("gui.lottery.summary.view").getString(),
+                Component.translatable("gui.lottery.summary.show").getString()};
+        doneLabel = (!round.won() ? Component.translatable("gui.lottery.scratch.thanks")
+                : source.hub() && source.direct() ? Component.translatable("gui.lottery.hub.collect")
+                : Component.translatable("gui.lottery.scratch.collect")).getString();
+        offerAgain = source.hub() ? (source.voucherId() > 0 || source.directCurrency()) : stock > 0;
+        allowShop = false;
+        if (!offerAgain) {
+            againLabel = "";
+        } else if (source.hub()) {
+            if (source.shopLoaded() && source.directCurrency()) {
+                againLabel = Component.translatable("gui.lottery.hub.again_coin", source.againCoinCost(), source.currencyName()).getString();
+                allowShop = true;
+            } else if (source.shopLoaded() && source.againCoinCost() > 0L) {
+                againLabel = Component.translatable("gui.lottery.hub.again_topup", source.againCoinCost(), source.currencyName()).getString();
+                allowShop = true;
+            } else {
+                againLabel = Component.translatable("gui.lottery.hub.again", source.againCost()).getString();
+            }
+        } else {
+            againLabel = Component.translatable("gui.lottery.scratch.again", stock).getString();
+        }
+        bannerText = resultBanner().getString();
+        int n = round.draws.size();
+        amountStr = new String[n];
+        tierStr = new String[n];
+        badgeStr = new String[n];
+        for (int i = 0; i < n; i++) {
+            Draw d = round.draws.get(i);
+            amountStr[i] = d.won() ? "×" + d.prize().count() : "";
+            tierStr[i] = d.won() ? Tier.name(d.tier()).getString() : "";
+            badgeStr[i] = round.isRadiance(i) ? "★明光" : round.isFate(i) ? "定轨" : round.isUpWon(i) ? "UP" : null;
+        }
+        // wall order: tier desc, UP first
+        boolean wall = wallMode();
+        List<Integer> idx = new ArrayList<>();
+        for (int i = 0; i < n; i++) if (round.draws.get(i).won() || wall) idx.add(i);
+        idx.sort((a, b) -> {
+            int tc = Integer.compare(round.draws.get(b).tier(), round.draws.get(a).tier());
+            return tc != 0 ? tc : Boolean.compare(round.isUpWon(b), round.isUpWon(a));
+        });
+        order = idx.stream().mapToInt(Integer::intValue).toArray();
+        int wins = 0;
+        bestTier = 0;
+        for (Draw d : round.draws) if (d.won()) { wins++; bestTier = Math.max(bestTier, d.tier()); }
+        headline = Component.translatable(round.hasAnyRadiance() ? "gui.lottery.summary.headline_radiance" : "gui.lottery.summary.headline").getString();
+        sumSub = Component.translatable("gui.lottery.summary.sub", wins, Tier.name(bestTier)).getString();
+        sumTitle = Component.translatable("gui.lottery.summary.title", round.typeName).getString();
+        bpText = round.byproducts.isEmpty() ? ""
+                : Component.translatable("gui.lottery.summary.byproducts", Prize.summary(round.byproducts)).getString();
+    }
+
+    // ------------------------------------------------------------------ subclass hooks
+
     protected abstract void onNewRound();
+    protected abstract Component buildTitle();
+    /** Compute rectangles inside {@code area} (play area between header and note line). */
+    protected abstract void layoutPlay(UiRect area);
+    /** Per-frame: draw the play area and register hits / items. */
+    protected abstract void drawPlay(UiFrame f, UiRect area);
+    /** Per-frame: bottom bar while the round is not finished. */
+    protected abstract void drawPlayBar(UiFrame f, UiRect bar);
+    protected void playTick() {}
+    /** Hint line while playing (pre-formatted, may be null). */
+    protected String hintLine() { return null; }
+    /** Screen flash alpha 0..1 over the whole panel (white), 0 = none. */
+    protected float flashAlpha() { return 0; }
 
-    /** Compute {@link #panelW}/{@link #panelH} and anything else that depends on the screen size. */
-    protected abstract void layout();
+    protected float summaryDelay() { return 1.0F; }
+    protected float mythicDelay() { return 0.7F; }
 
-    /** Buttons shown while the ticket is not finished, placed at {@code y} (bottom row). */
-    protected abstract void addPlayButtons(int y);
+    protected final float now() { return elapsed(); }
 
-    /** Ticket content (drawn after the background and the widgets, inside the intro transform). */
-    protected abstract void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick);
-
-    /** Ticks between finishing a winning ticket and the summary popping up (room for the style's own finale). */
-    protected int summaryDelay() {
-        return 20;
-    }
-
-    /** Ticks after finishing before the mythic showcase (lets the style's own reveal land first). */
-    protected int mythicDelay() {
-        return 14;
-    }
+    // ------------------------------------------------------------------ round logic
 
     protected boolean isMythic(int drawIndex) {
+        if (!round.rareEffect) return false;
         Draw d = drawIndex < round.draws.size() ? round.draws.get(drawIndex) : Draw.EMPTY;
-        return d.won() && d.tier() >= MythicScreen.MYTHIC;
+        int threshold = round.michiMode ? 4 : MythicScreen.MYTHIC;
+        return d.won() && d.tier() >= threshold;
     }
 
-    /** Mythic draws that haven't had their showcase yet. */
     private List<Integer> pendingMythics() {
         List<Integer> out = new ArrayList<>();
         for (int i = 0; i < round.draws.size() && i < 64; i++) {
@@ -191,32 +264,28 @@ public abstract class PlayScreen extends Screen {
         return out;
     }
 
-    /** Plays the full-screen showcase for these draws, then comes back here ({@link #onMythicDone()}). */
     protected void showMythic(List<Integer> drawIndices, boolean atEnd) {
-        List<Draw> draws = new ArrayList<>();
+        List<MythicScreen.Entry> entries = new ArrayList<>();
         for (int i : drawIndices) {
             showcased |= 1L << i;
-            draws.add(round.draws.get(i));
+            entries.add(new MythicScreen.Entry(
+                    round.draws.get(i), round.isUpWon(i), round.isRadiance(i), round.isFate(i)));
         }
         mythicAtEnd = atEnd;
-        minecraft.setScreen(new MythicScreen(this, draws));
+        minecraft.gui.setScreen(new MythicScreen(this, entries, this::afterMythic));
     }
 
-    /** Back from the mythic showcase. */
     void afterMythic() {
         if (mythicAtEnd && finished && round.won()) {
-            // the ticket was already done: show the result summary right away
-            summaryAt = ticks;
-            summaryShownAt = -1;
+            summaryAt = now();
+            summaryShownAt = NEVER;
             summaryHidden = false;
             summaryTilesSounded = 0;
         }
         onMythicDone();
     }
 
-    /** Style hook: the showcase started by {@link #showMythic} has ended. */
-    protected void onMythicDone() {
-    }
+    protected void onMythicDone() {}
 
     protected boolean isRevealed(int bit) {
         return (revealed & (1L << bit)) != 0;
@@ -227,17 +296,11 @@ public abstract class PlayScreen extends Screen {
         return (revealed & all) == all;
     }
 
-    /** True while the intro pop is playing (input is ignored). */
-    protected boolean introPlaying() {
-        return ticks - introStart < INTRO_TICKS;
-    }
-
-    /** Marks bits revealed, tells the server, and finishes the ticket when everything is open. */
     protected void markRevealed(long mask) {
         long fresh = mask & ~revealed & round.allMask();
         if (fresh == 0) return;
         revealed |= fresh;
-        PacketDistributor.sendToServer(source.hub()
+        ClientPacketDistributor.sendToServer(source.hub()
                 ? new Payloads.HubReveal(round.roundId, fresh)
                 : new Payloads.Reveal(pos, round.roundId, fresh));
         checkFinished();
@@ -246,10 +309,9 @@ public abstract class PlayScreen extends Screen {
     protected void checkFinished() {
         if (finished || !allRevealed()) return;
         finished = true;
-        finishedAt = ticks;
-        if (round.won()) summaryAt = ticks + summaryDelay();
+        finishedAt = now();
+        if (round.won()) summaryAt = now() + summaryDelay();
         onFinished();
-        rebuildWidgets();
     }
 
     protected void onFinished() {
@@ -260,334 +322,26 @@ public abstract class PlayScreen extends Screen {
         }
     }
 
-    protected boolean summaryVisible() {
-        return finished && round.won() && summaryAt >= 0 && ticks >= summaryAt && !summaryHidden;
+    private boolean summaryReady() {
+        return finished && round.won() && summaryAt > NEVER && now() >= summaryAt;
     }
 
-    // ------------------------------------------------------------------ widgets
-
-    @Override
-    protected void init() {
-        layout();
-        left = (width - panelW) / 2;
-        top = (height - panelH) / 2;
-        overlayButtons.clear();
-        builtWithSummary = summaryVisible();
-        if (builtWithSummary) {
-            if (summaryShownAt < 0) summaryShownAt = ticks;
-            initSummary();
-            return;
-        }
-        addRenderableWidget(Button.builder(Component.literal("×"), b -> onClose()).bounds(left + panelW - 16, top + 4, 12, 12).build());
-        int by = top + panelH - 24;
-        if (!finished) {
-            addPlayButtons(by);
-            return;
-        }
-        if (round.won() && summaryAt >= 0 && ticks >= summaryAt) {
-            addRenderableWidget(Button.builder(Component.translatable("gui.lottery.summary.show"), b -> {
-                summaryHidden = false;
-                summaryShownAt = ticks;
-                summaryTilesSounded = 0;
-                rebuildWidgets();
-            }).bounds(left + panelW - 70, top + 4, 52, 12).build());
-        }
-        for (Button b : resultButtons(left + panelW / 2, by)) addRenderableWidget(b);
+    private boolean summaryVisible() {
+        return summaryReady() && !summaryHidden;
     }
 
-    /** "收下彩票 / 谢谢参与" (+ "再来一张") centred on {@code cx}. */
-    private List<Button> resultButtons(int cx, int y) {
-        Component doneText = !round.won() ? Component.translatable("gui.lottery.scratch.thanks")
-                : source.hub() && source.direct() ? Component.translatable("gui.lottery.hub.collect")
-                : Component.translatable("gui.lottery.scratch.collect");
-        List<Button> out = new ArrayList<>();
-        Button done = Button.builder(doneText, b -> finish(false)).bounds(0, y, 100, 18).build();
-        done.active = !waiting;
-        out.add(done);
-        boolean offerAgain = source.hub() ? source.voucherId() > 0 : stock > 0;
-        if (offerAgain) {
-            Component againText = source.hub()
-                    ? Component.translatable("gui.lottery.hub.again", source.againCost())
-                    : Component.translatable("gui.lottery.scratch.again", stock);
-            Button again = Button.builder(againText, b -> finish(true)).bounds(cx + 4, y, 100, 18).build();
-            again.active = !waiting && (!source.hub() || source.canAgain());
-            done.setX(cx - 104);
-            out.add(again);
-        } else {
-            done.setX(cx - 50);
-        }
-        return out;
-    }
-
-    protected Button button(Component text, int x, int y, int w, Button.OnPress press) {
-        return addRenderableWidget(Button.builder(text, press).bounds(x, y, w, 18).build());
-    }
-
-    private void finish(boolean next) {
+    private void finish(boolean next, boolean allowShopPay) {
         if (waiting) return;
         waiting = true;
         if (source.hub()) {
-            // the server answers with the next pull or the pool list, which replaces this screen
-            PacketDistributor.sendToServer(new Payloads.HubFinish(round.roundId, next));
-            rebuildWidgets();
+            ClientPacketDistributor.sendToServer(new Payloads.HubFinish(
+                    round.roundId, next, allowShopPay, GachaClientState.animPreference()));
             return;
         }
-        PacketDistributor.sendToServer(new Payloads.Finish(pos, round.roundId, next));
-        if (!next) {
-            onClose();
-        } else {
-            rebuildWidgets();
-        }
+        ClientPacketDistributor.sendToServer(new Payloads.Finish(pos, round.roundId, next));
+        if (!next) onClose();
     }
 
-    // ------------------------------------------------------------------ summary overlay
-
-    private List<Draw> sortedWins() {
-        List<Draw> wins = new ArrayList<>();
-        for (Draw d : round.draws) if (d.won()) wins.add(d);
-        wins.sort(Comparator.comparingInt(Draw::tier).reversed());
-        return wins;
-    }
-
-    /** Gacha multi-pulls show every draw as a tall card (展示墙) instead of prize tiles. */
-    private boolean wallMode() {
-        return source.hub() && round.draws.size() > 1;
-    }
-
-    /** Draw indices to show: prizes by rarity (rarest first); in wall mode the empty draws follow. */
-    private List<Integer> order() {
-        List<Integer> idx = new ArrayList<>();
-        for (int i = 0; i < round.draws.size(); i++) if (round.draws.get(i).won() || wallMode()) idx.add(i);
-        idx.sort((a, b) -> Integer.compare(round.draws.get(b).tier(), round.draws.get(a).tier()));
-        return idx;
-    }
-
-    private int cellW() {
-        return wallMode() ? WALL_W : TILE;
-    }
-
-    private int cellH() {
-        return wallMode() ? WALL_H : TILE;
-    }
-
-    private void initSummary() {
-        int n = order().size();
-        int gap = wallMode() ? 4 : 6;
-        sCols = wallMode() ? n : Math.min(5, Math.max(1, n));
-        if (wallMode() && n * (WALL_W + gap) + 30 > width - 20) sCols = (n + 1) / 2; // two rows on narrow screens
-        int rows = (n + sCols - 1) / sCols;
-        sw = Math.max(230, sCols * (cellW() + gap) + 30);
-        sh = 58 + rows * (cellH() + 6) + 34;
-        sx = (width - sw) / 2;
-        sy = (height - sh) / 2;
-        List<Button> buttons = resultButtons(sx + sw / 2, sy + sh - 26);
-        Button view = Button.builder(Component.translatable("gui.lottery.summary.view"), b -> {
-            summaryHidden = true;
-            rebuildWidgets();
-        }).bounds(sx + sw - 58, sy + 5, 52, 12).build();
-        buttons.add(view);
-        for (Button b : buttons) {
-            overlayButtons.add(b);
-            addWidget(b); // input only; drawn above the overlay in render()
-        }
-    }
-
-    private void renderSummary(GuiGraphics g, int mouseX, int mouseY, float pt) {
-        float t = ticks - summaryShownAt + pt;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
-        int dim = (int) (Mth.clamp(t / 5F, 0, 1) * 0xA0);
-        g.fill(0, 0, width, height, dim << 24);
-
-        float k = popScale(t / 6F);
-        int cx = sx + sw / 2, cy = sy + sh / 2;
-        g.pose().translate(cx, cy, 0);
-        g.pose().scale(k, k, 1);
-        g.pose().translate(-cx, -cy, 0);
-
-        List<Draw> wins = sortedWins();
-        int best = wins.isEmpty() ? 0 : wins.get(0).tier();
-        int bestColor = 0xFF000000 | Tier.color(best);
-        g.fill(sx - 2, sy - 2, sx + sw + 2, sy + sh + 2, bestColor);
-        g.fill(sx, sy, sx + sw, sy + sh, 0xFF1A1C22);
-        g.fill(sx, sy, sx + sw, sy + 22, 0xFF000000 | TicketColors.of(round.typeId));
-        g.drawString(font, Component.translatable("gui.lottery.summary.title", round.typeName), sx + 8, sy + 7, 0xFFFFFFFF, true);
-
-        Component headline = Component.translatable("gui.lottery.summary.headline");
-        g.pose().pushPose();
-        float hs = 1.5F;
-        g.pose().translate(cx - font.width(headline) * hs / 2, sy + 28, 0);
-        g.pose().scale(hs, hs, 1);
-        g.drawString(font, headline, 0, 0, 0xFFFFC94A, true);
-        g.pose().popPose();
-        Component sub = Component.translatable("gui.lottery.summary.sub", wins.size(), Tier.name(best));
-        g.drawString(font, sub, cx - font.width(sub) / 2, sy + 44, 0xFFB0B4BC, false);
-
-        List<Integer> order = order();
-        boolean wall = wallMode();
-        int gap = wall ? 4 : 6, w = cellW(), h = cellH();
-        int rows = (order.size() + sCols - 1) / sCols;
-        Draw hovered = null;
-        for (int i = 0; i < order.size(); i++) {
-            float appear = (t - 6 - i * 3) / (wall ? 5F : 4F);
-            if (appear <= 0) continue;
-            int row = i / sCols, col = i % sCols;
-            int inRow = Math.min(sCols, order.size() - row * sCols);
-            int x = cx - (inRow * (w + gap) - gap) / 2 + col * (w + gap);
-            int y = sy + 58 + row * (h + 6);
-            int index = order.get(i);
-            Draw d = round.draws.get(index);
-            float s = popScale(appear);
-            g.pose().pushPose();
-            if (wall) {
-                // cards slide in from the right while growing
-                float slide = (1 - Mth.clamp(appear, 0, 1)) * 24;
-                g.pose().translate(x + slide + w / 2F, y + h / 2F, 0);
-            } else {
-                g.pose().translate(x + w / 2F, y + h / 2F, 0);
-            }
-            g.pose().scale(s, s, 1);
-            g.pose().translate(-w / 2F, -h / 2F, 0);
-            if (wall) {
-                drawWallCard(g, d, w, h, t - 6 - i * 3, source.isNew(index));
-            } else {
-                int tc = 0xFF000000 | Tier.color(d.tier());
-                g.fill(-1, -1, w + 1, h + 1, tc);
-                g.fill(0, 0, w, h, 0xFF2A2E36);
-                g.fill(0, h - 3, w, h, tc);
-                g.renderItem(d.prize().item(), (w - 16) / 2, (h - 16) / 2 - 1);
-                g.renderItemDecorations(font, d.prize().item(), (w - 16) / 2, (h - 16) / 2 - 1,
-                        d.prize().count() > 1 ? String.valueOf(d.prize().count()) : null);
-                if (source.isNew(index)) newBadge(g, w);
-            }
-            g.pose().popPose();
-            if (d.won() && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h) hovered = d;
-        }
-        g.pose().popPose();
-
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 500);
-        for (Button b : overlayButtons) b.render(g, mouseX, mouseY, pt);
-        if (waiting) {
-            Component wt = Component.translatable("gui.lottery.scratch.loading");
-            g.drawString(font, wt, cx - font.width(wt) / 2, sy + 58 + rows * (h + 6), 0xFF9AA0AA, false);
-        }
-        if (hovered != null) g.renderTooltip(font, hovered.prize().item(), mouseX, mouseY);
-        g.pose().popPose();
-    }
-
-    /**
-     * One card of the result wall, drawn at the origin: rarity-coloured glow rising from the bottom, the item,
-     * the amount and rarity pips; epic+ cards get a light pillar, legendary+ a pulsing halo. Empty draws are dim.
-     */
-    private void drawWallCard(GuiGraphics g, Draw d, int w, int h, float age, boolean isNew) {
-        if (!d.won()) {
-            g.fill(0, 0, w, h, 0xFF3A3E46);
-            g.fill(1, 1, w - 1, h - 1, 0xFF202228);
-            g.drawString(font, "—", (w - font.width("—")) / 2, h / 2 - 4, 0xFF5A5E66, false);
-            return;
-        }
-        int tier = d.tier();
-        int c = Tier.color(tier);
-        float pulse = 0.5F + 0.5F * Mth.sin((ticks + age) * 0.25F);
-        if (tier >= 4) {
-            int a = (int) (70 + 110 * pulse);
-            g.fill(-3, -3, w + 3, h + 3, (a << 24) | c);
-        }
-        g.fill(0, 0, w, h, 0xFF000000 | c);
-        g.fillGradient(1, 1, w - 1, h - 1, 0xFF15171C, (0xD0 << 24) | (c & 0xFFFFFF));
-        if (tier >= 3) lightPillar(g, 2, 1, h - 12, w - 4, c, 0.35F + 0.25F * pulse);
-        g.fill(1, 1, w - 1, 3, 0xFF000000 | c);
-        // the item, larger when the card is wide enough
-        float scale = w >= 28 ? 1.5F : 1.0F;
-        int icon = (int) (16 * scale);
-        g.pose().pushPose();
-        g.pose().translate((w - icon) / 2F, h / 2F - icon / 2F - 6, 0);
-        g.pose().scale(scale, scale, 1);
-        g.renderItem(d.prize().item(), 0, 0);
-        g.pose().popPose();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 200);
-        String amount = "×" + d.prize().count();
-        g.drawString(font, amount, (w - font.width(amount)) / 2, h - 20, 0xFFFFFFFF, true);
-        // rarity pips (one per tier step)
-        int pips = tier + 1, pw = pips * 3 - 1;
-        for (int k = 0; k < pips; k++) g.fill((w - pw) / 2 + k * 3, h - 8, (w - pw) / 2 + k * 3 + 2, h - 6, 0xFFFFFFFF);
-        if (isNew) newBadge(g, w);
-        g.pose().popPose();
-    }
-
-    /** "NEW" tag in the top-right corner of a {@code w}-wide cell drawn at the origin. */
-    private void newBadge(GuiGraphics g, int w) {
-        String s = Component.translatable("gui.lottery.summary.new").getString();
-        int bw = font.width(s) + 4;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 250);
-        g.fill(w - bw + 3, -4, w + 3, 6, 0xFFFF5A3C);
-        g.drawString(font, s, w - bw + 5, -3, 0xFFFFFFFF, false);
-        g.pose().popPose();
-    }
-
-    /** 0 → 1 with a small overshoot (ease-out-back), clamped. */
-    protected static float popScale(float t) {
-        if (t >= 1) return 1;
-        if (t <= 0) return 0;
-        float c1 = 1.70158F, c3 = c1 + 1;
-        float u = t - 1;
-        return 1 + c3 * u * u * u + c1 * u * u;
-    }
-
-    // ------------------------------------------------------------------ render / input
-
-    @Override
-    public final void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        boolean overlay = summaryVisible() && builtWithSummary;
-        int mx = overlay ? -10_000 : mouseX, my = overlay ? -10_000 : mouseY;
-        float t = (ticks - introStart + partialTick) / INTRO_TICKS;
-        float k = t >= 1 ? 1 : 0.82F + 0.18F * popScale(t);
-        g.pose().pushPose();
-        if (k != 1) {
-            float cx = left + panelW / 2F, cy = top + panelH / 2F;
-            g.pose().translate(cx, cy, 0);
-            g.pose().scale(k, k, 1);
-            g.pose().translate(-cx, -cy, 0);
-        }
-        super.render(g, mx, my, partialTick);
-        renderContent(g, mx, my, partialTick);
-        renderParticles(g);
-        g.pose().popPose();
-        if (overlay) renderSummary(g, mouseX, mouseY, partialTick);
-    }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (introPlaying() && !builtWithSummary) return true;
-        boolean handled = super.mouseClicked(mx, my, button);
-        return handled || builtWithSummary; // the overlay swallows clicks on the ticket below
-    }
-
-    // ------------------------------------------------------------------ drawing helpers
-
-    /** The shared title bar: type colour band, title and "编号 / 剩余". */
-    protected void titleBar(GuiGraphics g, Component title) {
-        g.drawString(font, title, left + 8, top + 6, 0xFFFFFFFF, true);
-        Component sub = source.hub()
-                ? Component.translatable("gui.lottery.hub.sub", round.typeId, round.draws.size())
-                : Component.translatable("gui.lottery.scratch.sub", round.typeId, stock);
-        g.drawString(font, sub, left + 8, top + 18, 0xFFF0F0F0, false);
-    }
-
-    /** Centered text without the drop shadow. */
-    protected void centered(GuiGraphics g, Component text, int y, int color) {
-        g.drawString(font, text, left + (panelW - font.width(text)) / 2, y, color, false);
-    }
-
-    protected static void frame(GuiGraphics g, int x, int y, int w, int h, int border, int fill) {
-        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, border);
-        g.fill(x, y, x + w, y + h, fill);
-    }
-
-    /** The summary line shown once the ticket is finished. */
     protected Component resultBanner() {
         if (!round.won()) return Component.translatable("gui.lottery.scratch.lost");
         var prizes = round.prizes();
@@ -596,55 +350,200 @@ public abstract class PlayScreen extends Screen {
                 : Component.translatable("gui.lottery.scratch.won_many", prizes.size());
     }
 
-    /** A vertical beam of light in {@code color}, brightest at the bottom. */
-    protected static void lightPillar(GuiGraphics g, int x, int y0, int y1, int w, int color, float strength) {
-        int a = Mth.clamp((int) (strength * 200), 0, 255);
-        int c = color & 0xFFFFFF;
-        g.fillGradient(x, y0, x + w, y1, c, (a << 24) | c);
-        int core = Math.max(2, w / 4);
-        int ca = Mth.clamp((int) (strength * 255), 0, 255);
-        g.fillGradient(x + (w - core) / 2, y0, x + (w + core) / 2, y1, 0xFFFFFF, (ca << 24) | 0xFFFFFF);
-    }
-
-    // ------------------------------------------------------------------ particles
-
-    protected record Particle(double x, double y, double vx, double vy, int life, int maxLife, int color, int size) {
-        Particle step() {
-            return new Particle(x + vx, y + vy, vx * 0.95, vy + 0.35, life - 1, maxLife, color, size);
-        }
-    }
-
-    protected void burstAt(double x, double y, double w, double h, int n, int color) {
-        for (int k = 0; k < n; k++) {
-            double px = x + rnd.nextDouble() * w, py = y + rnd.nextDouble() * h;
-            int c = rnd.nextInt(3) == 0 ? 0xFFFFFF : color;
-            particles.add(new Particle(px, py, rnd.nextGaussian() * 1.5, -1 - rnd.nextDouble() * 2.5, 18, 18, c, 1 + rnd.nextInt(2)));
-        }
-    }
-
-    protected void renderParticles(GuiGraphics g) {
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 300);
-        for (Particle p : particles) {
-            int a = Mth.clamp((int) (255 * p.life / (float) p.maxLife), 0, 255);
-            int x = (int) p.x, y = (int) p.y;
-            g.fill(x, y, x + p.size, y + p.size, (a << 24) | (p.color & 0xFFFFFF));
-        }
-        g.pose().popPose();
-    }
+    // ------------------------------------------------------------------ layout
 
     @Override
-    public void tick() {
-        ticks++;
-        List<Particle> next = new ArrayList<>(particles.size());
-        for (Particle particle : particles) {
-            Particle p = particle.step();
-            if (p.life > 0) next.add(p);
+    protected void layout(UiRect panel) {
+        UiRect body = panel.inset(8, HEADER_H + 6, 8, 8);
+        barRect = body.bottom(UiTheme.CTRL_H);
+        noteRect = new UiRect(body.x(), barRect.y() - 15, body.w(), 13);
+        area = new UiRect(body.x(), body.y(), body.w(), Math.max(10, noteRect.y() - 2 - body.y()));
+        layoutPlay(area);
+        layoutSummary();
+    }
+
+    private boolean wallMode() {
+        return source.hub() && round.draws.size() > 1;
+    }
+
+    private float cellW() { return wallMode() ? WALL_W : TILE; }
+    private float cellH() { return wallMode() ? WALL_H : TILE; }
+    private float cellGap() { return wallMode() ? 5 : 6; }
+
+    private void layoutSummary() {
+        int n = order.length;
+        float gap = cellGap();
+        sumCols = wallMode() ? n : Math.min(5, Math.max(1, n));
+        if (wallMode() && n * (cellW() + gap) + 40 > viewW() - 16) sumCols = (n + 1) / 2;
+        int rows = Math.max(1, (n + sumCols - 1) / sumCols);
+        float w = Math.max(250, sumCols * (cellW() + gap) - gap + 40);
+        float h = 24 + 40 + rows * (cellH() + 6) + (bpText.isEmpty() ? 0 : 14) + 8 + UiTheme.CTRL_H + 10;
+        sumBox = new UiRect(0, 0, w, h);
+        sumBox = new UiRect((viewW() - w) / 2, (viewH() - h) / 2, w, h).snap(ui());
+    }
+
+    // ------------------------------------------------------------------ page
+
+    @Override
+    protected final void drawContent(UiFrame f, UiRect panel) {
+        var c = f.canvas();
+        UiRect body = drawWindow(f, panel, "", UiTheme.ACCENT);
+        UiRect head = headerRect(panel);
+        boolean tabs = summaryReady();
+        float tabsW = tabs ? 104 : 0;
+        float tx = head.x() + 4, maxW = head.w() - 4 - 24 - (tabs ? tabsW + 8 : 0);
+        UiText.left(c, title, true, UiTheme.FS_TITLE, UiTheme.ACCENT, tx, head.cy() - 4.5F, maxW);
+        UiText.left(c, subtitle, false, UiTheme.FS_CAPTION, UiTheme.TEXT_MUTE, tx, head.cy() + 7.5F, maxW);
+        if (tabs) {
+            UiRect tr = new UiRect(closeButtonRect(panel).x() - 8 - tabsW, panel.y() + (HEADER_H - 16) / 2, tabsW, 16);
+            UiWidgets.tabs(f, "tabs.page", tr, tabLabels, summaryHidden ? 0 : 1, i -> showWall(i == 1));
         }
-        particles.clear();
-        particles.addAll(next);
-        // a freshly revealed mythic prize gets its full-screen moment before the summary
-        if (finished && !mythicPlayed && finishedAt > -10_000 && ticks - finishedAt >= mythicDelay()) {
+
+        drawPlay(f, area);
+        drawParticles(c, f.dt());
+
+        String note = waiting ? loadingStr : finished ? bannerText : hintLine();
+        if (note != null && !note.isEmpty()) {
+            int col = waiting ? UiTheme.TEXT_DIM : finished ? (round.won() ? UiTheme.ACCENT : UiTheme.TEXT_DIM) : UiTheme.TEXT_DIM;
+            UiText.center(c, note, false, UiTheme.FS_BODY, col, noteRect.cx(), noteRect.cy(), noteRect.w());
+        }
+        if (finished) {
+            if (!summaryVisible()) resultRow(f, barRect, false);
+        } else {
+            drawPlayBar(f, barRect);
+        }
+        float fl = flashAlpha();
+        if (fl > 0.01F) UiDraw.fill(c, panel, UiTheme.R_LG, (Math.min(160, Math.round(fl * 160)) << 24) | 0xFFFFFF);
+    }
+
+    private void showWall(boolean show) {
+        if (show == !summaryHidden) return;
+        summaryHidden = !show;
+        if (show) {
+            summaryShownAt = now();
+            summaryTilesSounded = 0;
+        }
+    }
+
+    private static final Object K_DONE = "res.done", K_AGAIN = "res.again", K_DONE_M = "resm.done", K_AGAIN_M = "resm.again";
+
+    private void resultRow(UiFrame f, UiRect row, boolean modal) {
+        float h = UiTheme.CTRL_H;
+        float dw = Math.max(76, UiText.width(doneLabel, true, UiTheme.FS_BODY) + 16);
+        float aw = offerAgain ? Math.max(76, UiText.width(againLabel, true, UiTheme.FS_BODY) + 16) : 0;
+        float total = dw + (offerAgain ? aw + 8 : 0);
+        float x = row.cx() - total / 2, y = row.y();
+        UiWidgets.button(f, modal ? K_DONE_M : K_DONE, new UiRect(x, y, dw, h), doneLabel,
+                UiWidgets.Kind.PRIMARY, !waiting, doneAct);
+        if (offerAgain) {
+            boolean en = !waiting && (!source.hub() || source.canAgain());
+            UiWidgets.button(f, modal ? K_AGAIN_M : K_AGAIN, new UiRect(x + dw + 8, y, aw, h), againLabel,
+                    UiWidgets.Kind.SECONDARY, en, againAct);
+        }
+    }
+
+    // ------------------------------------------------------------------ result wall (modal layer)
+
+    @Override protected boolean modalOpen() { return summaryVisible(); }
+
+    @Override protected void closeModal() { summaryHidden = true; }
+
+    @Override
+    protected void drawModal(UiFrame f, UiRect panel) {
+        var c = f.canvas();
+        float t = summaryShownAt <= NEVER ? 0 : now() - summaryShownAt;
+        int best = round.hasAnyRadiance() ? UiTheme.PINK : (0xFF000000 | Tier.color(bestTier));
+        UiRect inner = UiWidgets.modalFrame(f, sumBox, sumTitle, best, this::closeModal);
+        UiRect tr = new UiRect(sumBox.r() - 22 - 6 - 104, sumBox.y() + 4, 104, 16);
+        UiWidgets.tabs(f, "tabs.modal", tr, tabLabels, 1, i -> showWall(i == 1));
+        // (tabs: index 0 = back to ticket)
+        float cx = sumBox.cx();
+        UiText.center(c, headline, true, UiTheme.FS_HERO, round.hasAnyRadiance() ? 0xFFFF9AD5 : 0xFFFFC94A, cx, sumBox.y() + 40, sumBox.w() - 20);
+        UiText.center(c, sumSub, false, UiTheme.FS_SMALL, UiTheme.TEXT_DIM, cx, sumBox.y() + 56, sumBox.w() - 20);
+
+        boolean wall = wallMode();
+        float w = cellW(), h = cellH(), gap = cellGap();
+        int rows = Math.max(1, (order.length + sumCols - 1) / sumCols);
+        for (int i = 0; i < order.length; i++) {
+            float appear = UiMotion.clamp01((t - 0.12F - i * 0.045F) / 0.24F);
+            if (appear <= 0) continue;
+            int row = i / sumCols, col = i % sumCols;
+            int inRow = Math.min(sumCols, order.length - row * sumCols);
+            float x = cx - (inRow * (w + gap) - gap) / 2 + col * (w + gap);
+            float y = sumBox.y() + 64 + row * (h + 6);
+            drawCell(f, order[i], x, y, w, h, wall, appear);
+        }
+        float yb = sumBox.y() + 64 + rows * (h + 6);
+        if (!bpText.isEmpty()) {
+            UiText.center(c, bpText, false, UiTheme.FS_SMALL, UiTheme.CYAN, cx, yb + 5, sumBox.w() - 20);
+            yb += 14;
+        }
+        resultRow(f, new UiRect(sumBox.x(), sumBox.b() - 10 - UiTheme.CTRL_H, sumBox.w(), UiTheme.CTRL_H), true);
+    }
+
+    private void drawCell(UiFrame f, int idx, float x, float y, float w, float h, boolean wall, float appear) {
+        var c = f.canvas();
+        Draw d = round.draws.get(idx);
+        float s = UiMotion.easeOutBack(appear);
+        float cx = x + w / 2, cy = y + h / 2;
+        float lift = (1 - appear) * 10;
+        int saved = c.save();
+        c.translate(cx, cy + lift);
+        c.scale(s, s);
+        c.translate(-cx, -cy);
+        UiRect r = new UiRect(x, y, w, h);
+        boolean rad = round.isRadiance(idx);
+        int tc = rad ? UiTheme.PINK : (0xFF000000 | Tier.color(d.tier()));
+        if (!d.won()) {
+            UiDraw.fill(c, r, UiTheme.R_SM, 0xFF202228);
+            UiDraw.stroke(c, r, UiTheme.R_SM, f.hair(), 0xFF3A3E46);
+            UiText.center(c, noWinStr, false, UiTheme.FS_BODY, 0xFF5A5E66, cx, cy, w);
+            c.restoreToCount(saved);
+            return;
+        }
+        float pulse = 0.5F + 0.5F * (float) Math.sin((now() + idx * 0.2F) * 4.5F);
+        if (d.tier() >= 4) UiDraw.glow(c, cx, cy, Math.max(w, h) * 0.75F, UiTheme.withAlpha(tc, (int) (40 + 40 * pulse)));
+        UiDraw.fill(c, r, UiTheme.R_SM, tc);
+        UiRect in = r.inset(f.hair());
+        UiDraw.gradient(c, in, UiTheme.R_SM, 0xFF15171C, UiTheme.withAlpha(tc, 0xD0), true);
+        if (wall && d.tier() >= 3) UiDraw.gradient(c, new UiRect(x + 3, y + 2, w - 6, h - 14), 0, UiTheme.withAlpha(tc, 0), UiTheme.withAlpha(tc, (int) (70 + 50 * pulse)), true);
+        UiDraw.fill(c, in.top(2.5F), 0, tc);
+        if (wall) {
+            UiText.center(c, amountStr[idx], true, UiTheme.FS_SMALL, 0xFFFFFFFF, cx, y + h - 18, w);
+            int stars = d.tier() <= 2 ? 3 : d.tier() == 3 ? 4 : d.tier() == 4 ? 5 : 6;
+            float pw = stars * 4 - 1.5F;
+            int sc = rad ? 0xFFFFB8E2 : (d.tier() >= 4 ? 0xFFFFDF60 : 0xFFFFFFFF);
+            for (int k = 0; k < stars; k++) UiDraw.fill(c, cx - pw / 2 + k * 4, y + h - 8, 2.5F, 2.5F, 0, sc);
+        }
+        String badge = badgeStr[idx];
+        if (badge != null) {
+            float bw = UiText.width(badge, true, UiTheme.FS_CAPTION) + 5;
+            UiRect br = new UiRect(x - 1, y - 3, bw, 8);
+            UiDraw.fill(c, br, 2, rad ? 0xFFFF4D94 : round.isFate(idx) ? 0xFF2EA8C8 : 0xFFE69500);
+            UiText.center(c, badge, true, UiTheme.FS_CAPTION, 0xFFFFFFFF, br.cx(), br.cy(), bw);
+        }
+        if (source.isNew(idx)) {
+            float bw = UiText.width(newStr, true, UiTheme.FS_CAPTION) + 5;
+            UiRect br = new UiRect(x + w - bw + 1, y - 3, bw, 8);
+            UiDraw.fill(c, br, 2, 0xFFFF5A3C);
+            UiText.center(c, newStr, true, UiTheme.FS_CAPTION, 0xFFFFFFFF, br.cx(), br.cy(), bw);
+        }
+        c.restoreToCount(saved);
+
+        ItemStack stack = d.prize().item();
+        float iconScale = (wall ? 1.5F : 1.0F) * s;
+        float iy = wall ? y + h * 0.40F + lift : cy + lift;
+        f.items().addXf(stack, cx, iy, UiTheme.ICON_ITEM, iconScale, iconScale, 0, appear, !wall && d.prize().count() > 1);
+        if (appear >= 1 && f.hover(r)) f.items().setHovered(stack);
+    }
+
+    // ------------------------------------------------------------------ tick / sounds
+
+    @Override
+    protected void uiTick() {
+        playTick();
+        float now = now();
+        if (finished && !mythicPlayed && finishedAt > NEVER && now - finishedAt >= mythicDelay()) {
             mythicPlayed = true;
             List<Integer> pending = pendingMythics();
             if (!pending.isEmpty()) {
@@ -652,13 +551,11 @@ public abstract class PlayScreen extends Screen {
                 return;
             }
         }
-        if (summaryVisible() != builtWithSummary) rebuildWidgets();
-        if (builtWithSummary) {
-            // a chime for every card/tile that pops in, pitched by rarity (a soft click for empty draws)
-            List<Integer> order = order();
-            int shown = Mth.clamp((ticks - summaryShownAt - 6) / 3 + 1, 0, order.size());
+        if (summaryVisible()) {
+            if (summaryShownAt <= NEVER) summaryShownAt = now;
+            int shown = (int) Math.max(0, Math.min(order.length, (now - summaryShownAt - 0.12F) / 0.045F + 1));
             while (summaryTilesSounded < shown) {
-                int index = order.get(summaryTilesSounded);
+                int index = order[summaryTilesSounded];
                 Draw d = round.draws.get(index);
                 if (!d.won()) {
                     play(SoundEvents.UI_BUTTON_CLICK, 1.6F, 0.2F);
@@ -680,8 +577,55 @@ public abstract class PlayScreen extends Screen {
         play(sound.value(), pitch, volume);
     }
 
-    @Override
-    public boolean isPauseScreen() {
-        return false;
+    // ------------------------------------------------------------------ helpers for subclasses
+
+    protected static float popScale(float t) {
+        if (t >= 1) return 1;
+        if (t <= 0) return 0;
+        float c1 = 1.70158F, c3 = c1 + 1;
+        float u = t - 1;
+        return 1 + c3 * u * u * u + c1 * u * u;
+    }
+
+    protected static int tierColor(ScratchRound round, int drawIdx, int tier) {
+        return round.isRadiance(drawIdx) ? 0xFFFF7EB6 : (0xFF000000 | Tier.color(tier));
+    }
+
+    /** Soft light column fading in towards the bottom. */
+    protected static void pillar(UiFrame f, UiRect r, int rgbaColor, float strength) {
+        int a = Math.max(0, Math.min(255, (int) (strength * 200)));
+        UiDraw.gradient(f.canvas(), r, 0, UiTheme.withAlpha(rgbaColor, 0), UiTheme.withAlpha(rgbaColor, a), true);
+    }
+
+    protected void burstAt(double x, double y, double w, double h, int n, int color) {
+        for (int k = 0; k < n && pn < MAX_P; k++) {
+            int i = pn++;
+            ppx[i] = (float) (x + rnd.nextDouble() * w);
+            ppy[i] = (float) (y + rnd.nextDouble() * h);
+            pvx[i] = (float) rnd.nextGaussian() * 30;
+            pvy[i] = (float) (-20 - rnd.nextDouble() * 50);
+            plife[i] = 0.55F + rnd.nextFloat() * 0.35F;
+            pcol[i] = rnd.nextInt(3) == 0 ? 0xFFFFFF : (color & 0xFFFFFF);
+            psz[i] = 1.2F + rnd.nextFloat() * 1.3F;
+        }
+    }
+
+    private void drawParticles(io.github.humbleui.skija.Canvas c, float dt) {
+        for (int i = 0; i < pn; ) {
+            plife[i] -= dt;
+            if (plife[i] <= 0) {
+                int l = --pn;
+                ppx[i] = ppx[l]; ppy[i] = ppy[l]; pvx[i] = pvx[l]; pvy[i] = pvy[l];
+                plife[i] = plife[l]; pcol[i] = pcol[l]; psz[i] = psz[l];
+                continue;
+            }
+            ppx[i] += pvx[i] * dt;
+            ppy[i] += pvy[i] * dt;
+            pvx[i] *= (float) Math.pow(0.05, dt);
+            pvy[i] += 140 * dt;
+            int a = Math.max(0, Math.min(255, (int) (255 * Math.min(1, plife[i] / 0.5F))));
+            UiDraw.fill(c, ppx[i], ppy[i], psz[i], psz[i], 0, (a << 24) | pcol[i]);
+            i++;
+        }
     }
 }

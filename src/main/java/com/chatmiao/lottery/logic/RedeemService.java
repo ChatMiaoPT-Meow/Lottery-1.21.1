@@ -2,8 +2,10 @@ package com.chatmiao.lottery.logic;
 
 import com.chatmiao.lottery.LotteryConfig;
 import com.chatmiao.lottery.ModRegistry;
+import com.chatmiao.lottery.compat.ShopCompat;
 import com.chatmiao.lottery.data.LotteryData;
 import com.chatmiao.lottery.data.Prize;
+import com.chatmiao.lottery.data.TicketType;
 import com.chatmiao.lottery.data.WinRecord;
 import com.chatmiao.lottery.item.ScratchTicketItem;
 import com.chatmiao.lottery.item.WinTicketData;
@@ -19,7 +21,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -44,7 +45,7 @@ public final class RedeemService {
         } else {
             candidates.add(held);
         }
-        LotteryData data = LotteryData.get(player.server);
+        LotteryData data = LotteryData.get(player.level().getServer());
         List<Payloads.RedeemEntry> entries = new ArrayList<>();
         for (ItemStack stack : candidates) {
             WinTicketData d = WinningTicketItem.dataOf(stack);
@@ -60,13 +61,15 @@ public final class RedeemService {
         }
     }
 
-    /** The gift box was opened: validate every ticket again, pay out and take the tickets. */
+    /** The gift box was opened: validate every ticket again, pay out (with optional shop mail overflow protection) and take the tickets. */
     public static void redeem(ServerPlayer player, BlockPos pos, List<String> winIds) {
         if (!player.level().isLoaded(pos) || !player.level().getBlockState(pos).is(ModRegistry.REDEEM_STATION.get())) return;
         if (player.position().distanceToSqr(Vec3.atCenterOf(pos)) > LotteryConfig.useDistanceSqr()) return;
-        LotteryData data = LotteryData.get(player.server);
+        LotteryData data = LotteryData.get(player.level().getServer());
         List<Prize> prizes = new ArrayList<>();
         List<Component> errors = new ArrayList<>();
+        List<ItemStack> payoutStacks = new ArrayList<>();
+        String lastSourceTitle = "彩票站兑奖";
         Inventory inv = player.getInventory();
         for (String winId : new LinkedHashSet<>(winIds)) {
             // the result packet holds at most 256 entries; one ticket adds up to 10 prizes
@@ -85,17 +88,22 @@ public final class RedeemService {
             rec.redeemed = true;
             rec.redeemedAt = System.currentTimeMillis();
             rec.redeemerId = player.getUUID();
-            rec.redeemerName = player.getGameProfile().getName();
+            rec.redeemerName = player.getGameProfile().name();
             data.setDirty();
             inv.removeItemNoUpdate(slot);
+            TicketType t = data.type(rec.typeId);
+            if (t != null && !t.name.isBlank()) lastSourceTitle = t.name;
             for (Prize prize : rec.prizes) {
-                for (ItemStack s : prize.toStacks()) ItemHandlerHelper.giveItemToPlayer(player, s);
+                payoutStacks.addAll(prize.toStacks());
                 prizes.add(prize);
             }
-            LotteryLog.log(player.server, "REDEEM", LotteryLog.who(player) + " redeemed " + winId + " (type #" + rec.typeId
+            LotteryLog.log(player.level().getServer(), "REDEEM", LotteryLog.who(player) + " redeemed " + winId + " (type #" + rec.typeId
                     + ", won by " + rec.winnerName + ") -> " + LotteryLog.prizes(rec.prizes));
         }
         inv.setChanged();
+        if (!payoutStacks.isEmpty()) {
+            ShopCompat.deliverPrizes(player, lastSourceTitle, payoutStacks);
+        }
         if (!prizes.isEmpty()) {
             player.level().playSound(null, pos, SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8F, 1.2F);
         }

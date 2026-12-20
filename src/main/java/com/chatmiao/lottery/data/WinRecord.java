@@ -33,13 +33,13 @@ public final class WinRecord {
         tag.put("prizes", list);
         // the first prize is also kept under the old key so older versions of the mod can still read the record
         if (!prizes.isEmpty()) tag.put("prize", prizes.get(0).save(provider));
-        tag.putUUID("winner", winnerId);
+        LotteryNbt.putUuid(tag, "winner", winnerId);
         tag.putString("winnerName", winnerName);
         tag.putLong("rolledAt", rolledAt);
         tag.putBoolean("redeemed", redeemed);
         if (redeemed) {
             tag.putLong("redeemedAt", redeemedAt);
-            tag.putUUID("redeemer", redeemerId);
+            LotteryNbt.putUuid(tag, "redeemer", redeemerId);
             tag.putString("redeemerName", redeemerName);
         }
         return tag;
@@ -47,23 +47,23 @@ public final class WinRecord {
 
     public static WinRecord load(CompoundTag tag, HolderLookup.Provider provider) {
         WinRecord r = new WinRecord();
-        r.winId = tag.getString("winId");
-        r.typeId = tag.getInt("typeId");
-        r.typeName = tag.getString("typeName");
-        if (tag.contains("prizes", Tag.TAG_LIST)) {
-            for (Tag t : tag.getList("prizes", Tag.TAG_COMPOUND)) r.prizes.add(Prize.load((CompoundTag) t, provider));
+        r.winId = tag.getStringOr("winId", "");
+        r.typeId = tag.getIntOr("typeId", 0);
+        r.typeName = tag.getStringOr("typeName", "");
+        if (tag.contains("prizes")) {
+            for (CompoundTag t : LotteryNbt.compoundList(tag, "prizes")) r.prizes.add(Prize.load(t, provider));
         } else if (tag.contains("prize")) {
-            r.prizes.add(Prize.load(tag.getCompound("prize"), provider));
+            r.prizes.add(Prize.load(tag.getCompoundOrEmpty("prize"), provider));
         }
         r.prizes.removeIf(p -> p.item().isEmpty() || p.count() <= 0);
-        r.winnerId = tag.getUUID("winner");
-        r.winnerName = tag.getString("winnerName");
-        r.rolledAt = tag.getLong("rolledAt");
-        r.redeemed = tag.getBoolean("redeemed");
+        r.winnerId = LotteryNbt.getUuid(tag, "winner");
+        r.winnerName = tag.getStringOr("winnerName", "");
+        r.rolledAt = tag.getLongOr("rolledAt", 0L);
+        r.redeemed = tag.getBooleanOr("redeemed", false);
         if (r.redeemed) {
-            r.redeemedAt = tag.getLong("redeemedAt");
-            r.redeemerId = tag.getUUID("redeemer");
-            r.redeemerName = tag.getString("redeemerName");
+            r.redeemedAt = tag.getLongOr("redeemedAt", 0L);
+            r.redeemerId = LotteryNbt.getUuid(tag, "redeemer");
+            r.redeemerName = tag.getStringOr("redeemerName", "");
         }
         return r;
     }

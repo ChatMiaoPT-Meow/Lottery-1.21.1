@@ -6,8 +6,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
 
-import java.util.List;
+import java.util.function.Consumer;
 
 /** A scratched, winning ticket. Unique win id; redeem it at a Lottery Station. Never stacks. */
 public class WinningTicketItem extends Item {
@@ -39,15 +40,15 @@ public class WinningTicketItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, Consumer<Component> tooltip, TooltipFlag flag) {
         WinTicketData data = dataOf(stack);
         if (data == null) {
-            tooltip.add(Component.translatable("tooltip.lottery.ticket.invalid").withStyle(ChatFormatting.RED));
+            tooltip.accept(Component.translatable("tooltip.lottery.ticket.invalid").withStyle(ChatFormatting.RED));
             return;
         }
-        tooltip.add(Component.translatable("tooltip.lottery.win.prize", data.prize()).withStyle(ChatFormatting.GOLD));
-        tooltip.add(Component.translatable("tooltip.lottery.win.winner", data.winner()).withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("tooltip.lottery.win.id", data.winId()).withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable("tooltip.lottery.win.hint").withStyle(ChatFormatting.YELLOW));
+        tooltip.accept(Component.translatable("tooltip.lottery.win.prize", data.prize()).withStyle(ChatFormatting.GOLD));
+        tooltip.accept(Component.translatable("tooltip.lottery.win.winner", data.winner()).withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.translatable("tooltip.lottery.win.id", data.winId()).withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.lottery.win.hint").withStyle(ChatFormatting.YELLOW));
     }
 }

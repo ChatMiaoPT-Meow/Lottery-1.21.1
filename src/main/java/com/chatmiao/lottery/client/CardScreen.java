@@ -1,40 +1,49 @@
 package com.chatmiao.lottery.client;
 
+import com.chatmiao.lottery.client.ui.UiDraw;
+import com.chatmiao.lottery.client.ui.UiFrame;
+import com.chatmiao.lottery.client.ui.UiMotion;
+import com.chatmiao.lottery.client.ui.UiRect;
+import com.chatmiao.lottery.client.ui.UiText;
+import com.chatmiao.lottery.client.ui.UiTheme;
+import com.chatmiao.lottery.client.ui.UiWidgets;
 import com.chatmiao.lottery.data.Draw;
 import com.chatmiao.lottery.data.Tier;
-import com.chatmiao.lottery.network.Payloads;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
+import com.chatmiao.lottery.logic.ScratchRound;
+import com.mojang.blaze3d.platform.InputConstants;
+import io.github.humbleui.skija.Canvas;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.List;
 
 /**
- * 卡牌抽卡 (e.g. a ten-pull). One face-down card per draw; click a card to flip it or flip them all one by one.
- * With the type's rare effect on, cards of tier >= 3 glow in their colour before flipping and shake first.
+ * 卡牌抽卡. A deck deals one face-down card per draw; click a card (or 全部翻开 / Space) to flip it. With the type's rare
+ * effect on, cards of tier >= 3 glow through their back and shake before flipping. Tier >= mythic goes to MythicScreen.
+ * Face-down cards register no items (items always draw above Skija); the face item appears with the flip.
  */
 public class CardScreen extends PlayScreen {
-    private static final int TOP = 44, GAP = 6, SIDE = 14, BOTTOM = 54;
-    private static final int FLIP_TICKS = 6, RARE_TICKS = 16, QUEUE_INTERVAL = 4;
+    private static final float GAP = 6, FLIP_S = 0.30F, RARE_S = 0.85F, QUEUE_S = 0.17F;
+    private static final float DEAL_DELAY = 0.3F, DEAL_STAGGER = 0.075F, DEAL_FLIGHT = 0.42F, SHOWCASE_S = 0.9F;
     private static final int RARE_TIER = 3;
 
-    private static final int DEAL_DELAY = 6, DEAL_STAGGER = 2, DEAL_FLIGHT = 8;
-    private static final int SHOWCASE_TICKS = 30;
-
-    private int count, perRow, rowCount;
-    private int cardW, cardH;
-    /** Tick a card started flipping, or -1. */
-    private int[] flipTick;
+    // set in onNewRound (called from the super constructor): no field initializers here
+    private int count, perRow, rowCount, dealtSounded, pendingMythic;
+    private float[] flipAt;
     private ArrayDeque<Integer> queue;
-    private int lastQueued;
-    /** Tick dealing starts, or -1 when the cards are already on the table (reopened ticket). */
-    private int dealStart;
-    private int dealtSounded;
+    private Runnable[] flipActs;
+    private float lastQueued, dealStart;
+    private boolean fast;
+    private UiRect[] cards;
+    private float deckX, deckY, cardW, cardH;
+    private String flipAllLabel, hint, emptyLabel, qMark;
 
-    public CardScreen(Source source, com.chatmiao.lottery.logic.ScratchRound round) {
+    public CardScreen(Source source, ScratchRound round) {
         super(source, round);
     }
 
@@ -43,66 +52,59 @@ public class CardScreen extends PlayScreen {
         count = round.draws.size();
         perRow = Mth.clamp(round.cardCols, 1, Math.max(1, count));
         rowCount = (count + perRow - 1) / perRow;
-        flipTick = new int[count];
-        java.util.Arrays.fill(flipTick, -1);
+        flipAt = new float[count];
+        Arrays.fill(flipAt, NEVER);
         queue = new ArrayDeque<>();
-        // a fresh ticket is dealt from the deck; a reopened one is already on the table
-        dealStart = revealed == 0 ? ticks + DEAL_DELAY : -1;
+        flipActs = new Runnable[count];
+        for (int i = 0; i < count; i++) {
+            final int idx = i;
+            flipActs[i] = () -> flip(idx);
+        }
+        dealStart = revealed == 0 ? now() + DEAL_DELAY : NEVER;
         dealtSounded = 0;
         pendingMythic = -1;
-    }
-
-    private boolean dealing() {
-        return dealStart >= 0 && ticks < dealStart + (count - 1) * DEAL_STAGGER + DEAL_FLIGHT;
-    }
-
-    /** Index of the best prize card (highest tier), or -1. */
-    private int bestCard() {
-        int best = -1;
-        for (int i = 0; i < count; i++) {
-            Draw d = draw(i);
-            if (d.won() && (best < 0 || d.tier() > draw(best).tier())) best = i;
-        }
-        return best;
+        fast = false;
+        lastQueued = NEVER;
+        flipAllLabel = Component.translatable("gui.lottery.cards.flip_all").getString();
+        hint = Component.translatable("gui.lottery.cards.hint").getString();
+        emptyLabel = Component.translatable("gui.lottery.cards.empty").getString();
+        qMark = "?";
     }
 
     @Override
-    protected int summaryDelay() {
-        return SHOWCASE_TICKS + 6;
+    protected Component buildTitle() {
+        return count == 1 ? Component.translatable("gui.lottery.cards.title_single", round.typeName)
+                : Component.translatable("gui.lottery.cards.title", round.typeName, count);
     }
 
     @Override
-    protected void onFinished() {
-        super.onFinished();
-        int best = bestCard();
-        if (best >= 0 && draw(best).tier() >= 2) {
-            int[] r = cardRect(best);
-            burstAt(r[0], r[1], r[2], r[3], 30, Tier.color(draw(best).tier()));
-            play(SoundEvents.AMETHYST_BLOCK_CHIME, 1.0F, 1.0F);
-        }
+    protected Size designSize() {
+        float pw = Math.max(300, perRow * 54 + (perRow - 1) * GAP + 40);
+        float ph = 86 + rowCount * 72 + (rowCount - 1) * GAP;
+        return new Size(pw, ph, pw + 160, ph + 90);
     }
 
     @Override
-    protected void layout() {
-        int availH = height - 16 - TOP - BOTTOM;
-        cardH = Mth.clamp((availH - (rowCount - 1) * GAP) / Math.max(1, rowCount), 36, 72);
+    protected void layoutPlay(UiRect area) {
+        float availH = area.h() - 6;
+        cardH = Mth.clamp((availH - (rowCount - 1) * GAP) / Math.max(1, rowCount), 36, 96);
         cardW = cardH * 3 / 4;
-        int maxW = width - 16 - 2 * SIDE;
+        float maxW = area.w() - 8;
         if (perRow * cardW + (perRow - 1) * GAP > maxW) {
             cardW = Math.max(24, (maxW - (perRow - 1) * GAP) / perRow);
             cardH = cardW * 4 / 3;
         }
-        panelW = Math.max(220, perRow * cardW + (perRow - 1) * GAP + 2 * SIDE);
-        panelH = TOP + rowCount * cardH + (rowCount - 1) * GAP + BOTTOM;
-    }
-
-    private int[] cardRect(int i) {
-        int row = i / perRow, col = i % perRow;
-        int inRow = Math.min(perRow, count - row * perRow);
-        int rowW = inRow * cardW + (inRow - 1) * GAP;
-        int x = left + (panelW - rowW) / 2 + col * (cardW + GAP);
-        int y = top + TOP + row * (cardH + GAP);
-        return new int[]{x, y, cardW, cardH};
+        float gridH = rowCount * cardH + (rowCount - 1) * GAP;
+        float y0 = area.y() + Math.max(0, (area.h() - gridH) / 2);
+        cards = new UiRect[count];
+        for (int i = 0; i < count; i++) {
+            int row = i / perRow, col = i % perRow;
+            int inRow = Math.min(perRow, count - row * perRow);
+            float rowW = inRow * cardW + (inRow - 1) * GAP;
+            cards[i] = new UiRect(area.cx() - rowW / 2 + col * (cardW + GAP), y0 + row * (cardH + GAP), cardW, cardH).snap(ui());
+        }
+        deckX = area.cx();
+        deckY = area.b() - cardH * 0.4F;
     }
 
     private Draw draw(int i) {
@@ -114,58 +116,78 @@ public class CardScreen extends PlayScreen {
         return round.rareEffect && d.won() && d.tier() >= RARE_TIER;
     }
 
-    private int flipDuration(int i) {
-        return rare(i) ? RARE_TICKS : FLIP_TICKS;
+    private float flipDuration(int i) {
+        return rare(i) ? RARE_S : FLIP_S;
+    }
+
+    private boolean dealing() {
+        return dealStart > NEVER && now() < dealStart + (count - 1) * DEAL_STAGGER + DEAL_FLIGHT;
+    }
+
+    private int bestCard() {
+        int best = -1;
+        for (int i = 0; i < count; i++) {
+            Draw d = draw(i);
+            if (d.won() && (best < 0 || d.tier() > draw(best).tier())) best = i;
+        }
+        return best;
+    }
+
+    private boolean pending(int i) {
+        return !isRevealed(i) && flipAt[i] <= NEVER && !queue.contains(i);
     }
 
     @Override
-    protected void addPlayButtons(int y) {
-        Button all = button(Component.translatable("gui.lottery.cards.flip_all"), left + panelW / 2 - 45, y, 90, b -> flipAll());
-        boolean pending = false;
-        for (int i = 0; i < count; i++) if (!isRevealed(i) && flipTick[i] < 0 && !queue.contains(i)) pending = true;
-        all.active = pending && !dealing();
+    protected float summaryDelay() {
+        return SHOWCASE_S + 0.2F;
     }
 
-    private void flipAll() {
-        for (int i = 0; i < count; i++) {
-            if (!isRevealed(i) && flipTick[i] < 0 && !queue.contains(i)) queue.add(i);
+    @Override
+    protected void onFinished() {
+        super.onFinished();
+        int best = bestCard();
+        if (best >= 0 && draw(best).tier() >= 2) {
+            UiRect r = cards[best];
+            burstAt(r.x(), r.y(), r.w(), r.h(), 30, Tier.color(draw(best).tier()));
+            play(SoundEvents.AMETHYST_BLOCK_CHIME, 1.0F, 1.0F);
         }
-        lastQueued = ticks - QUEUE_INTERVAL;
-        rebuildWidgets();
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    private void flipAll() {
+        if (dealing()) return;
+        for (int i = 0; i < count; i++) if (pending(i)) queue.add(i);
+        lastQueued = now() - QUEUE_S;
     }
 
     private void flip(int i) {
-        if (isRevealed(i) || flipTick[i] >= 0 || pendingMythic >= 0) return;
+        if (isRevealed(i) || flipAt[i] > NEVER || pendingMythic >= 0 || dealing()) return;
         queue.remove(i);
         if (isMythic(i)) {
-            // a mythic card is revealed by its full-screen showcase instead of a flip; it lands face-up after
             pendingMythic = i;
-            showMythic(java.util.List.of(i), false);
+            showMythic(List.of(i), false);
             return;
         }
-        flipTick[i] = ticks;
+        flipAt[i] = fast ? now() - flipDuration(i) : now();
         play(SoundEvents.BOOK_PAGE_TURN, rare(i) ? 0.8F : 1.3F, 0.8F);
-        if (rare(i)) play(SoundEvents.AMETHYST_BLOCK_RESONATE, 1.0F, 0.9F);
+        if (rare(i) && !fast) play(SoundEvents.AMETHYST_BLOCK_RESONATE, 1.0F, 0.9F);
     }
-
-    /** Card whose mythic showcase is playing (-1 = none). */
-    private int pendingMythic = -1;
 
     @Override
     protected void onMythicDone() {
         if (pendingMythic < 0) return;
         int i = pendingMythic;
         pendingMythic = -1;
-        flipTick[i] = ticks - flipDuration(i); // already "turned": drawn face-up from now on
-        lastQueued = ticks;                    // a short beat before "flip all" continues
+        flipAt[i] = now() - flipDuration(i);
+        lastQueued = now();
         landed(i);
-        rebuildWidgets();
     }
 
     private void landed(int i) {
         Draw d = draw(i);
-        int[] r = cardRect(i);
-        burstAt(r[0], r[1], r[2], r[3], d.won() ? 8 + d.tier() * 8 : 3, Tier.color(d.tier()));
+        UiRect r = cards[i];
+        burstAt(r.x(), r.y(), r.w(), r.h(), d.won() ? 8 + d.tier() * 8 : 3, Tier.color(d.tier()));
         if (d.won() && d.tier() >= 4) {
             play(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1.0F, 0.5F);
         } else if (d.won() && d.tier() >= 2) {
@@ -177,257 +199,211 @@ public class CardScreen extends PlayScreen {
     }
 
     @Override
-    public void tick() {
-        boolean wasDealing = dealing();
-        super.tick();
-        if (dealStart >= 0) {
-            int launched = Mth.clamp((ticks - dealStart) / DEAL_STAGGER + 1, 0, count);
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        if ((keyCode == InputConstants.KEY_SPACE || keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) && !finished && !waiting) {
+            if (dealing()) {
+                dealStart = NEVER;
+            } else {
+                fast = !queue.isEmpty() || anyFlipping();
+                flipAll();
+                if (fast) lastQueued = NEVER; // flush the rest at once
+            }
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    private boolean anyFlipping() {
+        for (int i = 0; i < count; i++) if (flipAt[i] > NEVER && !isRevealed(i)) return true;
+        return false;
+    }
+
+    @Override
+    protected void playTick() {
+        float now = now();
+        if (dealStart > NEVER) {
+            int launched = Mth.clamp((int) ((now - dealStart) / DEAL_STAGGER) + 1, 0, count);
             while (dealtSounded < launched) {
                 play(SoundEvents.BOOK_PAGE_TURN, 1.4F + rnd.nextFloat() * 0.3F, 0.5F);
                 dealtSounded++;
             }
         }
-        if (wasDealing && !dealing()) rebuildWidgets(); // enable "全部翻开"
-        if (!queue.isEmpty() && ticks - lastQueued >= QUEUE_INTERVAL) {
-            lastQueued = ticks;
+        while (!queue.isEmpty() && (fast || now - lastQueued >= QUEUE_S)) {
+            lastQueued = now;
             flip(queue.poll());
+            if (pendingMythic >= 0) break;
+            if (!fast) break;
         }
         for (int i = 0; i < count; i++) {
-            if (flipTick[i] >= 0 && !isRevealed(i) && ticks - flipTick[i] >= flipDuration(i)) landed(i);
+            if (flipAt[i] > NEVER && !isRevealed(i) && now - flipAt[i] >= flipDuration(i)) landed(i);
         }
+        if (fast && queue.isEmpty() && !anyFlipping()) fast = false;
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (super.mouseClicked(mx, my, button)) return true;
-        if (button != 0 || finished || dealing()) return false;
-        int i = cardAt(mx, my);
-        if (i >= 0) {
-            flip(i);
-            rebuildWidgets();
-            return true;
-        }
-        return false;
+    protected String hintLine() {
+        return hint;
     }
 
-    private int cardAt(double mx, double my) {
+    // ------------------------------------------------------------------ drawing
+
+    @Override
+    protected void drawPlay(UiFrame f, UiRect area) {
+        float now = now();
+        boolean dealing = dealing();
+        boolean interactive = !finished && !waiting && !dealing && pendingMythic < 0;
+        drawDeck(f, now);
         for (int i = 0; i < count; i++) {
-            int[] r = cardRect(i);
-            if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) return i;
+            if (!rare(i) || flipAt[i] <= NEVER || isRevealed(i)) continue;
+            float t = Mth.clamp((now - flipAt[i]) / flipDuration(i), 0, 1);
+            UiRect r = cards[i];
+            pillar(f, new UiRect(r.x() - 2, area.y(), r.w() + 4, r.b() - area.y()),
+                    round.isRadiance(i) ? 0xFF7EB6 : Tier.color(draw(i).tier()), 0.3F + t * 0.7F);
         }
-        return -1;
-    }
-
-    // ------------------------------------------------------------------ rendering
-
-    @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(g, mouseX, mouseY, partialTick);
-        int color = 0xFF000000 | TicketColors.of(round.typeId);
-        g.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFF0C0D10);
-        g.fill(left, top, left + panelW, top + panelH, 0xFF1E2128);
-        g.fill(left, top, left + panelW, top + 30, color);
-    }
-
-    @Override
-    protected void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        titleBar(g, count == 1 ? Component.translatable("gui.lottery.cards.title_single", round.typeName)
-                : Component.translatable("gui.lottery.cards.title", round.typeName, count));
-
-        float now = ticks + partialTick;
-        int hovered = dealing() ? -1 : cardAt(mouseX, mouseY);
-        drawDeck(g, now);
-        drawChargePillars(g, now);
         int best = finished ? bestCard() : -1;
-        for (int i = 0; i < count; i++) if (i != best) drawCard(g, i, now, i == hovered && !finished);
-        if (best >= 0) drawShowcase(g, best, now); // on top of its neighbours
-
-        int noteY = top + panelH - 40;
-        if (waiting) {
-            centered(g, Component.translatable("gui.lottery.scratch.loading"), noteY, 0xFF9AA0AA);
-        } else if (finished) {
-            centered(g, resultBanner(), noteY, round.won() ? 0xFFFFC94A : 0xFF9AA0AA);
-        } else {
-            centered(g, Component.translatable("gui.lottery.cards.hint"), noteY, 0xFF9AA0AA);
-        }
-
-        if (hovered >= 0 && isRevealed(hovered) && draw(hovered).won()) {
-            g.renderTooltip(font, draw(hovered).prize().item(), mouseX, mouseY);
+        for (int i = 0; i < count; i++) if (i != best) drawCard(f, i, now, 1, interactive);
+        if (best >= 0) {
+            float t = (now - finishedAt) / SHOWCASE_S;
+            float sc = t < 0.3F ? 1 + 0.2F * UiMotion.easeOutBack(t / 0.3F) : t < 1 ? 1.2F - 0.2F * UiMotion.easeInOutCubic((t - 0.3F) / 0.7F) : 1;
+            drawCard(f, best, now, sc, false);
         }
     }
 
-    private int deckX() {
-        return left + panelW / 2;
-    }
-
-    private int deckY() {
-        return top + panelH - 36;
-    }
-
-    /** The face-down deck the cards are dealt from (only while dealing). */
-    private void drawDeck(GuiGraphics g, float now) {
-        if (dealStart < 0 || !dealing()) return;
+    private void drawDeck(UiFrame f, float now) {
+        if (dealStart <= NEVER || !dealing()) return;
         int remaining = count - Mth.clamp((int) ((now - dealStart) / DEAL_STAGGER) + 1, 0, count);
         if (remaining <= 0) return;
-        int w = cardW * 2 / 3, h = cardH * 2 / 3;
+        Canvas c = f.canvas();
+        float w = cardW * 2 / 3, h = cardH * 2 / 3;
         for (int k = Math.min(3, remaining) - 1; k >= 0; k--) {
-            g.pose().pushPose();
-            g.pose().translate(deckX() - w / 2F + k * 2, deckY() - h / 2F - k * 2, 0);
-            g.pose().scale(w / (float) cardW, h / (float) cardH, 1);
-            drawBack(g, 0, cardW, cardH, 0);
-            g.pose().popPose();
+            drawBack(f, 0, new UiRect(deckX - w / 2 + k * 2, deckY - h / 2 - k * 2, w, h), 0, false);
         }
     }
 
-    /** Light pillars that build up over rare cards while they shake, before they flip. */
-    private void drawChargePillars(GuiGraphics g, float now) {
-        for (int i = 0; i < count; i++) {
-            if (!rare(i) || flipTick[i] < 0 || isRevealed(i)) continue;
-            float t = Mth.clamp((now - flipTick[i]) / flipDuration(i), 0, 1);
-            int[] r = cardRect(i);
-            lightPillar(g, r[0] - 2, top + 32, r[1] + r[3], r[2] + 4, Tier.color(draw(i).tier()), 0.3F + t * 0.7F);
-        }
-    }
-
-    /** The best card, enlarged for a moment when the ticket is finished, then left glowing. */
-    private void drawShowcase(GuiGraphics g, int i, float now) {
-        int[] r = cardRect(i);
-        float t = (now - finishedAt) / SHOWCASE_TICKS;
-        float scale;
-        if (t < 0.3F) {
-            scale = 1 + 0.25F * popScale(t / 0.3F);
-        } else if (t < 1) {
-            scale = 1.25F - 0.25F * ((t - 0.3F) / 0.7F);
-        } else {
-            scale = 1;
-        }
-        int tc = Tier.color(draw(i).tier());
-        float pulse = 0.5F + 0.5F * Mth.sin(now * 0.25F);
-        int a = (int) (90 + 120 * pulse);
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 150);
-        g.pose().translate(r[0] + r[2] / 2F, r[1] + r[3] / 2F, 0);
-        g.pose().scale(scale, scale, 1);
-        g.pose().translate(-r[2] / 2F, -r[3] / 2F, 0);
-        g.fill(-3, -3, r[2] + 3, r[3] + 3, (a << 24) | tc);
-        drawFront(g, i, r[2], r[3]);
-        g.pose().popPose();
-    }
-
-    private void drawCard(GuiGraphics g, int i, float now, boolean hover) {
-        int[] r = cardRect(i);
-        int x = r[0], y = r[1], w = r[2], h = r[3];
-        if (dealStart >= 0) {
-            float d = (now - dealStart - i * DEAL_STAGGER) / DEAL_FLIGHT;
-            if (d <= 0) return; // still in the deck
-            if (d < 1) {
-                // flying from the deck to its slot: ease out, spinning down and growing
-                float e = 1 - (1 - d) * (1 - d) * (1 - d);
-                float fx = deckX() + (x + w / 2F - deckX()) * e, fy = deckY() + (y + h / 2F - deckY()) * e;
+    private void drawCard(UiFrame f, int i, float now, float showScale, boolean interactive) {
+        Canvas c = f.canvas();
+        UiRect r = cards[i];
+        float w = r.w(), h = r.h(), cx = r.cx(), cy = r.cy();
+        if (dealStart > NEVER) {
+            float dd = (now - dealStart - i * DEAL_STAGGER) / DEAL_FLIGHT;
+            if (dd <= 0) return;
+            if (dd < 1) {
+                float e = UiMotion.easeOutCubic(dd);
+                float fx = deckX + (cx - deckX) * e, fy = deckY + (cy - deckY) * e;
                 float s = 0.66F + 0.34F * e;
-                g.pose().pushPose();
-                g.pose().translate(fx, fy, 50);
-                g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees((1 - e) * (i % 2 == 0 ? -30 : 30)));
-                g.pose().scale(s, s, 1);
-                g.pose().translate(-w / 2F, -h / 2F, 0);
-                drawBack(g, i, w, h, 0);
-                g.pose().popPose();
+                int saved = c.save();
+                c.translate(fx, fy);
+                c.rotate((1 - e) * (i % 2 == 0 ? -30 : 30));
+                c.scale(s, s);
+                c.translate(-w / 2, -h / 2);
+                drawBack(f, i, new UiRect(0, 0, w, h), 0, false);
+                c.restoreToCount(saved);
                 return;
             }
         }
         boolean front;
-        float xScale = 1;
-        float shake = 0;
-        float glow = rare(i) ? 0.5F + 0.5F * Mth.sin(now * 0.3F) : 0;
+        float xScale = 1, shake = 0;
+        float glow = rare(i) ? 0.5F + 0.5F * (float) Math.sin(now * 3.4F) : 0;
+        boolean flipping = false;
         if (isRevealed(i)) {
             front = true;
-        } else if (flipTick[i] >= 0) {
-            float t = Mth.clamp((now - flipTick[i]) / flipDuration(i), 0, 1);
-            float f = t;
+        } else if (flipAt[i] > NEVER) {
+            float t = Mth.clamp((now - flipAt[i]) / flipDuration(i), 0, 1);
+            float ft = t;
             if (rare(i)) {
-                // shake and brighten for the first 60%, then flip
                 if (t < 0.6F) {
-                    shake = Mth.sin(now * 2.6F) * 2.0F * (t / 0.6F);
+                    shake = (float) Math.sin(now * 32) * 1.6F * (t / 0.6F);
                     glow = 0.5F + t;
-                    f = 0;
+                    ft = 0;
                 } else {
-                    f = (t - 0.6F) / 0.4F;
+                    ft = (t - 0.6F) / 0.4F;
                 }
             }
-            front = f >= 0.5F;
-            xScale = Math.max(0.05F, Math.abs(1 - 2 * f));
+            ft = UiMotion.easeInOutCubic(ft);
+            front = ft >= 0.5F;
+            xScale = Math.max(0.04F, Math.abs(1 - 2 * ft));
+            flipping = true;
         } else {
             front = false;
-            if (hover) y -= 2;
         }
+        boolean hov = interactive && !flipping && !isRevealed(i) && f.hover(r);
+        float lift = -2.5F * f.anims().hover(UiMotion.Anims.key("card", i), hov);
+        if (interactive && flipAt[i] <= NEVER && !isRevealed(i)) f.input().add(UiMotion.Anims.key("card", i), r, flipActs[i]);
 
-        g.pose().pushPose();
-        g.pose().translate(x + w / 2.0F + shake, y + h / 2.0F, 0);
-        g.pose().scale(xScale, 1, 1);
-        g.pose().translate(-w / 2.0F, -h / 2.0F, 0);
-        if (front) {
-            drawFront(g, i, w, h);
-        } else {
-            drawBack(g, i, w, h, glow);
+        float ox = cx + shake, oy = cy + lift;
+        int saved = c.save();
+        c.translate(ox, oy);
+        c.scale(xScale * showScale, showScale);
+        c.translate(-w / 2, -h / 2);
+        UiRect local = new UiRect(0, 0, w, h);
+        if (showScale > 1.001F) {
+            int tc = Tier.color(draw(i).tier());
+            UiDraw.glow(c, w / 2, h / 2, Math.max(w, h) * 0.85F, UiTheme.withAlpha(tc, 90));
         }
-        g.pose().popPose();
+        if (front) {
+            drawFront(f, i, local, ox, oy, xScale * showScale, showScale, isRevealed(i) && f.hover(r));
+        } else {
+            drawBack(f, i, local, glow, true);
+        }
+        c.restoreToCount(saved);
     }
 
-    private void drawBack(GuiGraphics g, int i, int w, int h, float glow) {
+    private void drawBack(UiFrame f, int i, UiRect r, float glow, boolean allowGlow) {
+        Canvas c = f.canvas();
         int color = 0xFF000000 | TicketColors.of(round.typeId);
         int dark = 0xFF000000 | TicketColors.dark(round.typeId);
-        if (glow > 0) {
-            int a = Mth.clamp((int) (glow * 200), 0, 255);
-            int tc = Tier.color(draw(i).tier());
-            g.fill(-2, -2, w + 2, h + 2, (a << 24) | tc);
+        if (allowGlow && glow > 0) {
+            int tc = round.isRadiance(i) ? 0xFF7EB6 : Tier.color(draw(i).tier());
+            UiDraw.glow(c, r.cx(), r.cy(), Math.max(r.w(), r.h()) * 0.8F, UiTheme.withAlpha(tc, Mth.clamp((int) (glow * 120), 0, 200)));
+            UiDraw.stroke(c, r, 4, 1.4F, UiTheme.withAlpha(tc, Mth.clamp((int) (glow * 230), 0, 255)));
         }
-        g.fill(0, 0, w, h, dark);
-        g.fill(2, 2, w - 2, h - 2, color);
-        g.fill(5, 5, w - 5, h - 5, dark);
-        g.fill(6, 6, w - 6, h - 6, color);
-        String q = "?";
-        float s = w >= 36 ? 2.0F : 1.0F;
-        g.pose().pushPose();
-        g.pose().translate((w - font.width(q) * s) / 2.0F, (h - 8 * s) / 2.0F, 0);
-        g.pose().scale(s, s, 1);
-        g.drawString(font, q, 0, 0, 0xFFFFFFFF, true);
-        g.pose().popPose();
+        UiDraw.fill(c, r, 4, dark);
+        UiDraw.gradient(c, r.inset(1.5F), 3, color, UiTheme.darken(color, 0.72F), true);
+        UiDraw.stroke(c, r.inset(4.5F), 2, 0.8F, UiTheme.withAlpha(0xFFFFFF, 60));
+        UiText.center(c, qMark, true, r.w() >= 36 ? UiTheme.FS_HERO * 1.4F : UiTheme.FS_TITLE, 0xEEFFFFFF, r.cx(), r.cy(), r.w());
     }
 
-    private void drawFront(GuiGraphics g, int i, int w, int h) {
+    private void drawFront(UiFrame f, int i, UiRect r, float ox, float oy, float sx, float sy, boolean hovered) {
+        Canvas c = f.canvas();
         Draw d = draw(i);
-        int tc = 0xFF000000 | Tier.color(d.tier());
-        g.fill(0, 0, w, h, d.won() ? tc : 0xFF4A4E58);
-        g.fill(2, 2, w - 2, h - 2, d.won() ? 0xFF2A2E36 : 0xFF24262B);
+        boolean rad = round.isRadiance(i);
+        int tc = rad ? UiTheme.PINK : (0xFF000000 | Tier.color(d.tier()));
+        float w = r.w(), h = r.h();
         if (!d.won()) {
-            Component t = Component.translatable("gui.lottery.cards.empty");
-            String s = font.plainSubstrByWidth(t.getString(), w - 4);
-            g.drawString(font, s, (w - font.width(s)) / 2, (h - 8) / 2, 0xFF6A6E78, false);
+            UiDraw.fill(c, r, 4, 0xFF4A4E58);
+            UiDraw.fill(c, r.inset(1.5F), 3, 0xFF24262B);
+            UiText.center(c, emptyLabel, false, UiTheme.FS_SMALL, 0xFF6A6E78, w / 2, h / 2, w - 4);
             return;
         }
-        g.fill(2, 2, w - 2, 5, tc);
-        ItemStack item = d.prize().item();
-        // tall cards: big icon, amount line, rarity line. Short cards: small icon with the amount on it, rarity line.
+        UiDraw.fill(c, r, 4, tc);
+        UiDraw.gradient(c, r.inset(1.5F), 3, 0xFF262A33, UiTheme.withAlpha(tc, 0xB0), true);
+        UiDraw.fill(c, r.inset(1.5F).top(3), 0, tc);
         boolean tall = h >= 56 && w >= 40;
         float scale = tall ? 2.0F : 1.0F;
-        int icon = (int) (16 * scale);
-        int textArea = tall ? 21 : 11;
-        int iy = Math.max(6, (h - textArea - icon) / 2 + 3);
-        int ix = (w - icon) / 2;
-        g.pose().pushPose();
-        g.pose().translate(ix, iy, 0);
-        g.pose().scale(scale, scale, 1);
-        g.renderItem(item, 0, 0);
-        if (!tall) g.renderItemDecorations(font, item, 0, 0, String.valueOf(d.prize().count()));
-        g.pose().popPose();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 200);
-        if (tall) {
-            String amount = "×" + d.prize().count();
-            g.drawString(font, amount, (w - font.width(amount)) / 2, h - 20, 0xFFFFFFFF, false);
+        float textArea = tall ? 21 : 11;
+        float iconY = Math.max(6 + 8 * scale, (h - textArea) / 2 + 3 + 0);
+        if (tall) UiText.center(c, amountStr[i], true, UiTheme.FS_SMALL, 0xFFFFFFFF, w / 2, h - 17, w - 4);
+        UiText.center(c, tierStr[i], true, UiTheme.FS_CAPTION, tc, w / 2, h - 7, w - 4);
+        String badge = badgeStr[i];
+        if (badge != null) {
+            float bw = UiText.width(badge, true, UiTheme.FS_CAPTION) + 5;
+            UiRect br = new UiRect(2, 2, bw, 8);
+            UiDraw.fill(c, br, 2, rad ? 0xFFFF4D94 : round.isFate(i) ? 0xFF2EA8C8 : 0xFFE69500);
+            UiText.center(c, badge, true, UiTheme.FS_CAPTION, 0xFFFFFFFF, br.cx(), br.cy(), bw);
         }
-        String name = font.plainSubstrByWidth(Tier.name(d.tier()).getString(), w - 4);
-        g.drawString(font, name, (w - font.width(name)) / 2, h - 10, tc, false);
-        g.pose().popPose();
+        ItemStack stack = d.prize().item();
+        float wy = oy + (iconY - h / 2) * sy;
+        f.items().addXf(stack, ox, wy, UiTheme.ICON_ITEM, sx * scale, sy * scale, 0, 1, !tall && d.prize().count() > 1);
+        if (hovered) f.items().setHovered(stack);
+    }
+
+    @Override
+    protected void drawPlayBar(UiFrame f, UiRect bar) {
+        boolean can = false;
+        for (int i = 0; i < count; i++) if (pending(i)) { can = true; break; }
+        float w = Math.max(90, UiText.width(flipAllLabel, true, UiTheme.FS_BODY) + 20);
+        UiWidgets.button(f, "cards.flipAll", bar.centered(w, UiTheme.CTRL_H), flipAllLabel, UiWidgets.Kind.PRIMARY,
+                can && !dealing() && !waiting && pendingMythic < 0, this::flipAll);
     }
 }

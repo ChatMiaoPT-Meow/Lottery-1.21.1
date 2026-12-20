@@ -1,197 +1,194 @@
 package com.chatmiao.lottery.client;
 
-import com.chatmiao.lottery.LotteryMod;
+import com.chatmiao.lottery.client.ui.UiDraw;
+import com.chatmiao.lottery.client.ui.UiFrame;
+import com.chatmiao.lottery.client.ui.UiMotion;
+import com.chatmiao.lottery.client.ui.UiRect;
+import com.chatmiao.lottery.client.ui.UiScreen;
+import com.chatmiao.lottery.client.ui.UiText;
+import com.chatmiao.lottery.client.ui.UiTheme;
+import com.chatmiao.lottery.client.ui.UiWidgets;
+import com.chatmiao.lottery.client.ui.UiWidgets.Kind;
 import com.chatmiao.lottery.data.Prize;
 import com.chatmiao.lottery.network.Payloads;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
+import io.github.humbleui.skija.Canvas;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.Mth;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-/** 彩票站 GUI: a gift box; clicking it redeems the tickets and shows what was inside. */
-public class RedeemScreen extends Screen {
-    private static final ResourceLocation GIFT = LotteryMod.id("textures/gui/gift_box.png");
-    private static final int W = 210, H = 196, BOX = 64;
+/** 彩票站 GUI (AtomLib): a gift box; clicking it redeems the tickets and shows what was inside. */
+public class RedeemScreen extends UiScreen {
+    private static final float W = 224.0F, H = 214.0F, BOX = 52.0F, SLOT = 22.0F;
+    private static final int[] CONFETTI = {0xFFE8463C, 0xFF2F8FE0, 0xFF3DBB5A, 0xFFF0C020, 0xFF9B59D0, 0xFFFF7AB0};
+    private static final int RED = 0xFFD8453F, RED_DARK = 0xFFA02E2E, GOLD = 0xFFF2C94C, GOLD_DARK = 0xFFC49A2A;
 
     private enum State { CLOSED, WAITING, OPENED }
 
     private final Payloads.OpenRedeem request;
     private State state = State.CLOSED;
     private List<Prize> prizes = List.of();
-    private List<Component> errors = List.of();
-    private int left, top, ticks, openedAt;
-    private final List<float[]> confetti = new ArrayList<>(); // x, y, vx, vy, life, color
+    private List<String> errors = List.of();
+    private String[] prizeText = new String[0];
+    private final String titleText, countText, clickText, openingText, gotText, doneText;
+    private float openedAt = -1.0F;
+    private UiRect boxRect = UiRect.EMPTY;
+    private final List<float[]> confetti = new ArrayList<>(); // x, y, vx, vy, life(s), color
     private final Random rnd = new Random();
+    private boolean burstPending;
 
     public RedeemScreen(Payloads.OpenRedeem request) {
         super(Component.translatable("gui.lottery.redeem"));
         this.request = request;
+        int n = request.entries().size();
+        String names = UiText.sanitize(request.entries().get(0).typeName()) + (n > 1 ? " ..." : "");
+        titleText = t("gui.lottery.redeem.title");
+        countText = Component.translatable("gui.lottery.redeem.count", n, names).getString();
+        clickText = t("gui.lottery.redeem.click");
+        openingText = t("gui.lottery.redeem.opening");
+        gotText = t("gui.lottery.redeem.got");
+        doneText = t("gui.lottery.redeem.done");
     }
 
-    @Override
-    protected void init() {
-        left = (width - W) / 2;
-        top = (height - H) / 2;
-        addRenderableWidget(Button.builder(Component.literal("×"), b -> onClose()).bounds(left + W - 16, top + 4, 12, 12).build());
-        if (state == State.OPENED) {
-            addRenderableWidget(Button.builder(Component.translatable("gui.lottery.redeem.done"), b -> onClose())
-                    .bounds(left + W / 2 - 40, top + H - 24, 80, 18).build());
-        }
+    private static String t(String key) {
+        return Component.translatable(key).getString();
     }
 
     public void onResult(Payloads.RedeemResult result) {
         prizes = result.prizes();
-        errors = result.errors();
+        errors = new ArrayList<>();
+        for (Component e : result.errors()) errors.add(UiText.sanitize(e.getString()));
+        prizeText = new String[prizes.size()];
+        for (int i = 0; i < prizeText.length; i++) prizeText[i] = UiText.sanitize(prizes.get(i).describe().getString());
         state = State.OPENED;
-        openedAt = ticks;
+        openedAt = elapsed();
         if (!prizes.isEmpty()) {
-            for (int i = 0; i < 70; i++) {
-                confetti.add(new float[]{left + W / 2f, top + 70, (float) rnd.nextGaussian() * 3f, -2f - rnd.nextFloat() * 4f,
-                        30 + rnd.nextInt(20), CONFETTI[rnd.nextInt(CONFETTI.length)]});
-            }
+            burstPending = true;
             minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_LEVELUP, 1.2F, 0.8F));
         }
-        rebuildWidgets();
     }
 
-    private static final int[] CONFETTI = {0xFFE8463C, 0xFF2F8FE0, 0xFF3DBB5A, 0xFFF0C020, 0xFF9B59D0, 0xFFFF7AB0};
-
-    private boolean overBox(double mx, double my) {
-        int bx = left + (W - BOX) / 2, by = top + 44;
-        return mx >= bx && mx < bx + BOX && my >= by && my < by + BOX;
-    }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (super.mouseClicked(mx, my, button)) return true;
-        if (state == State.CLOSED && (button == 0 || button == 1) && overBox(mx, my)) {
-            state = State.WAITING;
-            List<String> ids = new ArrayList<>();
-            for (Payloads.RedeemEntry e : request.entries()) ids.add(e.winId());
-            PacketDistributor.sendToServer(new Payloads.Redeem(request.pos(), ids));
-            minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.CHEST_OPEN, 1.2F, 0.6F));
-            return true;
-        }
-        return false;
+    private void open() {
+        if (state != State.CLOSED) return;
+        state = State.WAITING;
+        List<String> ids = new ArrayList<>();
+        for (Payloads.RedeemEntry e : request.entries()) ids.add(e.winId());
+        ClientPacketDistributor.sendToServer(new Payloads.Redeem(request.pos(), ids));
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.CHEST_OPEN, 1.2F, 0.6F));
     }
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(left - 2, top - 2, left + W + 2, top + H + 2, 0xFF7A1E1E);
-        g.fill(left, top, left + W, top + H, 0xFFFFF7EA);
-        g.fill(left, top, left + W, top + 22, 0xFFC8302E);
+    protected Size designSize() {
+        return new Size(W, H, W, H);
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        g.drawString(font, Component.translatable("gui.lottery.redeem.title"), left + 8, top + 7, 0xFFFFFFFF, true);
-
-        int n = request.entries().size();
-        String names = request.entries().get(0).typeName() + (n > 1 ? " …" : "");
-        centered(g, Component.translatable("gui.lottery.redeem.count", n, names), top + 30, 0xFF6A4A30);
-
-        int bx = left + (W - BOX) / 2, by = top + 44;
-        float t = ticks + partialTick;
-        if (state == State.OPENED && !prizes.isEmpty()) {
-            g.blit(GIFT, bx, by, BOX, BOX, 32, 0, 32, 32, 64, 32);
-            drawPrizes(g, mouseX, mouseY);
-        } else if (state == State.OPENED) {
-            g.blit(GIFT, bx, by, BOX, BOX, 0, 0, 32, 32, 64, 32);
-        } else {
-            boolean hover = overBox(mouseX, mouseY);
-            float bob = state == State.WAITING ? Mth.sin(t * 2.5F) * 3 : Mth.sin(t * 0.15F) * 2;
-            g.pose().pushPose();
-            g.pose().translate(bx + BOX / 2f, by + BOX / 2f + (state == State.WAITING ? 0 : bob), 0);
-            if (state == State.WAITING) g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(bob * 2));
-            float s = hover ? 1.08F : 1.0F;
-            g.pose().scale(s, s, 1);
-            g.blit(GIFT, -BOX / 2, -BOX / 2, BOX, BOX, 0, 0, 32, 32, 64, 32);
-            g.pose().popPose();
-            centered(g, Component.translatable(state == State.WAITING ? "gui.lottery.redeem.opening" : "gui.lottery.redeem.click"),
-                    by + BOX + 8, 0xFF8A6A40);
-        }
-
-        int ey = top + H - 40 - errors.size() * 10;
-        for (Component err : errors) {
-            centered(g, Component.literal(font.substrByWidth(err, W - 12).getString()), ey, 0xFFC03030);
-            ey += 10;
-        }
-
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 300);
-        for (float[] c : confetti) {
-            g.fill((int) c[0], (int) c[1], (int) c[0] + 2, (int) c[1] + 3, (int) c[5]);
-        }
-        g.pose().popPose();
+    protected void layout(UiRect panel) {
+        boxRect = new UiRect(panel.cx() - BOX / 2, panel.y() + HEADER_H + 24.0F, BOX, BOX).snap(ui());
     }
 
-    private void drawPrizes(GuiGraphics g, int mouseX, int mouseY) {
-        int y0 = top + 112;
-        centered(g, Component.translatable("gui.lottery.redeem.got"), y0, 0xFF3A8A3A);
-        Prize hovered = null;
+    @Override
+    protected void drawContent(UiFrame f, UiRect panel) {
+        drawWindow(f, panel, titleText, RED);
+        Canvas c = f.canvas();
+        UiText.center(c, countText, false, UiTheme.FS_BODY, UiTheme.TEXT_DIM, panel.cx(), panel.y() + HEADER_H + 12.0F, panel.w() - 24.0F);
+
+        float t = f.time();
+        boolean hover = state == State.CLOSED && f.hover(boxRect);
+        float h = f.anims().hover("gift", hover);
+        float bob = state == State.CLOSED ? (float) Math.sin(t * 2.4F) * 1.5F : state == State.WAITING ? (float) Math.sin(t * 22.0F) * 1.8F : 0.0F;
+        float open = state == State.OPENED ? UiMotion.easeOutBack(UiMotion.clamp01((t - openedAt) / 0.35F)) : 0.0F;
+        float s = 1.0F + 0.08F * h;
+        float cx = boxRect.cx(), cy = boxRect.cy() + bob;
+        drawGift(c, cx, cy, BOX * s, open);
+        if (state == State.CLOSED) {
+            f.input().add("gift.open", boxRect, this::open);
+            UiText.center(c, clickText, false, UiTheme.FS_SMALL, UiTheme.lerp(UiTheme.TEXT_MUTE, UiTheme.ACCENT, h), cx, boxRect.b() + 12.0F, W - 20.0F);
+        } else if (state == State.WAITING) {
+            UiText.center(c, openingText, false, UiTheme.FS_SMALL, UiTheme.ACCENT, cx, boxRect.b() + 12.0F, W - 20.0F);
+        }
+
+        if (state == State.OPENED) drawResult(f, panel, t);
+        drawConfetti(f, c);
+    }
+
+    private void drawGift(Canvas c, float cx, float cy, float size, float open) {
+        float u = size / 52.0F;
+        float x = cx - 24 * u, bodyTop = cy - 6 * u;
+        UiDraw.shadow(c, new UiRect(x, bodyTop, 48 * u, 30 * u), 3, 8, 3, 0x66000000);
+        UiDraw.fill(c, x, bodyTop, 48 * u, 30 * u, 3, RED);
+        UiDraw.fill(c, x, bodyTop + 24 * u, 48 * u, 6 * u, 3, RED_DARK);
+        UiDraw.fill(c, cx - 4 * u, bodyTop, 8 * u, 30 * u, 0, GOLD);
+        float lift = open * 12.0F * u;
+        float lidY = cy - 16 * u - lift;
+        UiDraw.fill(c, x - 3 * u, lidY, 54 * u, 11 * u, 3, UiTheme.lerp(RED, 0xFFFFFFFF, 0.12F));
+        UiDraw.fill(c, cx - 4 * u, lidY, 8 * u, 11 * u, 0, GOLD_DARK);
+        UiDraw.ring(c, cx - 7 * u, lidY - 3 * u, 5 * u, 2 * u, GOLD);
+        UiDraw.ring(c, cx + 7 * u, lidY - 3 * u, 5 * u, 2 * u, GOLD);
+        UiDraw.circle(c, cx, lidY - 1 * u, 2.5F * u, GOLD_DARK);
+        if (open > 0.1F) UiDraw.glow(c, cx, bodyTop, 26 * u, UiTheme.alpha(UiTheme.ACCENT, 0.35F * Math.min(1, open)));
+    }
+
+    private void drawResult(UiFrame f, UiRect panel, float t) {
+        Canvas c = f.canvas();
+        float el = t - openedAt;
+        float y0 = boxRect.b() + 12.0F;
+        if (!prizes.isEmpty()) UiText.center(c, gotText, true, UiTheme.FS_BODY, UiTheme.SUCCESS, panel.cx(), y0 + 2.0F, W - 20.0F);
+        float y = y0 + 12.0F;
+        int shown = Math.min(prizes.size(), 14);
         if (prizes.size() <= 3) {
-            // a few prizes: one row each with icon, name and amount
             for (int i = 0; i < prizes.size(); i++) {
-                if (ticks - openedAt < i * 4) continue; // pop in one by one
-                Prize p = prizes.get(i);
-                Component line = p.describe();
-                int rowW = 20 + font.width(line);
-                int x = left + (W - rowW) / 2, y = y0 + 12 + i * 18;
-                g.renderItem(p.item(), x, y);
-                g.drawString(font, line, x + 20, y + 4, 0xFF3A3020, false);
-                if (mouseX >= x && mouseX < x + rowW && mouseY >= y && mouseY < y + 16) hovered = p;
+                float e = UiMotion.easeOutCubic(UiMotion.stagger(el, i, 0.07F, 0.25F));
+                float tw = Math.min(UiText.width(prizeText[i], false, UiTheme.FS_BODY), W - 70.0F);
+                float rowW = SLOT + 6.0F + tw;
+                float x = panel.cx() - rowW / 2;
+                UiWidgets.itemSlot(f, "res" + i, new UiRect(x, y + i * 26.0F, SLOT, SLOT), prizes.get(i).item(), UiTheme.ACCENT, false, e);
+                UiText.left(c, prizeText[i], false, UiTheme.FS_BODY, UiTheme.alpha(UiTheme.TEXT, e), x + SLOT + 6.0F, y + i * 26.0F + SLOT / 2, tw + 2.0F);
             }
         } else {
-            // many prizes: icon grid with amounts
-            int perRow = 7, shown = Math.min(prizes.size(), 14);
+            int perRow = 7;
             for (int i = 0; i < shown; i++) {
-                if (ticks - openedAt < i * 2) continue;
-                int row = i / perRow, col = i % perRow;
-                int inRow = Math.min(perRow, shown - row * perRow);
-                int x = left + (W - inRow * 26) / 2 + col * 26 + 5, y = y0 + 12 + row * 20;
-                Prize p = prizes.get(i);
-                g.renderItem(p.item(), x, y);
-                g.renderItemDecorations(font, p.item(), x, y, p.count() > 1 ? String.valueOf(p.count()) : null);
-                if (mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16) hovered = p;
+                int row = i / perRow, col = i % perRow, inRow = Math.min(perRow, shown - row * perRow);
+                float e = UiMotion.easeOutCubic(UiMotion.stagger(el, i, 0.04F, 0.25F));
+                float x = panel.cx() - (inRow * (SLOT + 4.0F) - 4.0F) / 2 + col * (SLOT + 4.0F);
+                UiRect r = new UiRect(x, y + row * (SLOT + 4.0F), SLOT, SLOT);
+                UiWidgets.itemSlot(f, "res" + i, r, prizes.get(i).item(), UiTheme.ACCENT, false, e);
+                if (prizes.get(i).count() > 1 && e > 0.8F) {
+                    UiText.right(c, String.valueOf(prizes.get(i).count()), true, UiTheme.FS_CAPTION, UiTheme.TEXT, r.r() - 2.0F, r.b() - 5.0F, SLOT);
+                }
             }
             if (prizes.size() > shown) {
-                centered(g, Component.literal("+" + (prizes.size() - shown)), y0 + 54, 0xFF6A6A6A);
+                UiText.center(c, "+" + (prizes.size() - shown), false, UiTheme.FS_SMALL, UiTheme.TEXT_MUTE, panel.cx(), y + 2 * (SLOT + 4.0F) + 2.0F, 40.0F);
             }
         }
-        if (hovered != null) {
-            g.renderTooltip(font, hovered.item(), mouseX, mouseY);
+        float ey = panel.b() - 46.0F - errors.size() * 10.0F;
+        for (String err : errors) {
+            UiText.center(c, err, false, UiTheme.FS_SMALL, UiTheme.DANGER, panel.cx(), ey, W - 20.0F);
+            ey += 10.0F;
         }
+        UiWidgets.button(f, "done", new UiRect(panel.cx() - 40.0F, panel.b() - 32.0F, 80.0F, 20.0F), doneText, Kind.PRIMARY, true, this::onClose);
     }
 
-    private void centered(GuiGraphics g, Component text, int y, int color) {
-        g.drawString(font, text, left + (W - font.width(text)) / 2, y, color, false);
-    }
-
-    @Override
-    public void tick() {
-        ticks++;
-        confetti.removeIf(c -> {
-            c[0] += c[2];
-            c[1] += c[3];
-            c[3] += 0.25F;
-            c[2] *= 0.97F;
-            return --c[4] <= 0;
+    private void drawConfetti(UiFrame f, Canvas c) {
+        if (burstPending) {
+            burstPending = false;
+            for (int i = 0; i < 70; i++) {
+                confetti.add(new float[]{boxRect.cx(), boxRect.y(), (float) rnd.nextGaussian() * 90.0F, -70.0F - rnd.nextFloat() * 130.0F,
+                        0.9F + rnd.nextFloat() * 0.7F, CONFETTI[rnd.nextInt(CONFETTI.length)]});
+            }
+        }
+        float dt = Math.min(f.dt(), 0.05F);
+        confetti.removeIf(p -> {
+            p[0] += p[2] * dt;
+            p[1] += p[3] * dt;
+            p[3] += 380.0F * dt;
+            p[2] *= 0.985F;
+            return (p[4] -= dt) <= 0;
         });
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
+        for (float[] p : confetti) UiDraw.fill(c, p[0], p[1], 2.0F, 3.0F, 0.5F, UiTheme.alpha((int) p[5], Math.min(1.0F, p[4] * 2)));
     }
 }

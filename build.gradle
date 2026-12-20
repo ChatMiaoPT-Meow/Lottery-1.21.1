@@ -1,6 +1,6 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.148'
+    id 'net.neoforged.moddev' version '2.0.150'
 }
 
 version = mod_version
@@ -10,13 +10,40 @@ base {
     archivesName = mod_id
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 // Headless server-side tests (run with ./gradlew runGameTestServer). Not packaged into the mod jar.
 sourceSets {
     gametest {
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
+    }
+}
+
+// Optional soft-dependency API jar for Module-Shop (compileOnly: never bundled into lottery-*.jar;
+// at runtime, ShopCompat checks ModList.get().isLoaded("module_shop") before touching ShopCompatImpl).
+def shopApiVer = (project.findProperty('module_shop_api_version') ?: '1.9.1').toString()
+def shopRootProp = project.findProperty('module_shop_root')
+def shopLibsDir = shopRootProp ? new File(file(shopRootProp.toString()), 'build/libs') : file('libs')
+def shopApiJar = (project.findProperty('module_shop_api_jar')
+        ?: new File(shopLibsDir, "module_shop-${shopApiVer}-api.jar").path).toString()
+def shopRuntimeJar = (project.findProperty('module_shop_jar')
+        ?: new File(shopLibsDir, "module_shop-${shopApiVer}.jar").path).toString()
+
+configurations {
+    localRuntime
+    runtimeClasspath.extendsFrom localRuntime
+    gametestRuntimeClasspath.extendsFrom localRuntime // AtomLib 等前置库也要进 gametest 运行配置（截图用）
+}
+
+apply from: 'gradle/atomlib.gradle'
+
+dependencies {
+    compileOnly files(shopApiJar)
+    gametestCompileOnly files(shopApiJar)
+    gametestCompileOnly "com.atom.lib:atomlib-${project.minecraft_version}-neoforge:${project.atomlib_version}"
+    if (new File(shopRuntimeJar).isFile()) {
+        localRuntime files(shopRuntimeJar)
     }
 }
 
@@ -37,6 +64,14 @@ neoForge {
             client()
             sourceSet = sourceSets.gametest
             systemProperty 'lottery.demo', 'true'
+            programArguments.addAll '--quickPlaySingleplayer', 'lottery-demo'
+        }
+        // UI migration check: opens the AtomLib screens (GachaScreen + modals, widget gallery) at several window sizes /
+        // GUI scales and saves run/screenshots/ui_*.png, then quits. See docs/ui-atomlib-guide.md.
+        uiDemoClient {
+            client()
+            sourceSet = sourceSets.gametest
+            systemProperty 'lottery.uidemo', 'true'
             programArguments.addAll '--quickPlaySingleplayer', 'lottery-demo'
         }
         // Same as demoClient but records one frame per tick of the gacha / case / scratch animations
@@ -81,11 +116,20 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+tasks.withType(ProcessResources).configureEach {
+    filteringCharset = 'UTF-8'
+}
+
+tasks.named('jar', Jar).configure {
+    archiveFileName = "lottery-${mod_version}-for-NeoForge-${minecraft_version}.jar"
+}
+
 def modProps = [
         minecraft_version      : minecraft_version,
         minecraft_version_range: minecraft_version_range,
         neo_version            : neo_version,
         neo_version_range      : neo_version_range,
+        atomlib_version_range  : atomlib_version_range,
         loader_version_range   : loader_version_range,
         mod_id                 : mod_id,
         mod_name               : mod_name,

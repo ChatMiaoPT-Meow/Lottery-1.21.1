@@ -28,10 +28,10 @@ public final class HubSession {
 
     public static HubSession load(CompoundTag tag, HolderLookup.Provider provider) {
         HubSession s = new HubSession();
-        s.round = ScratchRound.load(tag.getCompound("round"), provider);
-        s.multi = tag.getBoolean("multi");
-        s.delivery = tag.getInt("delivery");
-        s.newMask = tag.getLong("newMask");
+        s.round = ScratchRound.load(tag.getCompoundOrEmpty("round"), provider);
+        s.multi = tag.getBooleanOr("multi", false);
+        s.delivery = tag.getIntOr("delivery", 0);
+        s.newMask = tag.getLongOr("newMask", 0L);
         return s;
     }
 }

@@ -69,10 +69,10 @@ public final class PrizePool {
 
     public static PrizePool load(CompoundTag tag, HolderLookup.Provider provider) {
         PrizePool p = new PrizePool();
-        p.id = tag.getInt("id");
-        p.name = tag.getString("name");
-        p.legacyTier = tag.contains("tier") ? Tier.clamp(tag.getInt("tier")) : -1;
-        TicketType.loadItems(tag.getList("items", Tag.TAG_COMPOUND), provider, p.items);
+        p.id = tag.getIntOr("id", 0);
+        p.name = tag.getStringOr("name", "");
+        p.legacyTier = tag.getInt("tier").map(Tier::clamp).orElse(-1);
+        TicketType.loadItems(tag.getListOrEmpty("items"), provider, p.items);
         return p;
     }
 

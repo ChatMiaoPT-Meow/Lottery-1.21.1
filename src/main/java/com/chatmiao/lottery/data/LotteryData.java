@@ -1,12 +1,15 @@
 package com.chatmiao.lottery.data;
 
+import com.chatmiao.lottery.LotteryMod;
+import com.chatmiao.lottery.logic.PityEngine;
+import com.mojang.serialization.DataResult;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -17,11 +20,9 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * The server ledger, saved in {@code <world>/data/lottery.dat}:
- * lottery types (编号) with their prize config and stats, and every winning ticket ever issued.
- * <p>
- * This is the only thing the three modules share: the terminal writes types, the scratch table
- * reads types and writes win records, the lottery station reads and closes win records.
+ * The server ledger, saved in {@code <world>/data/lottery.dat}.
+ * Stores ticket types / gacha banners, shared prize pools, vouchers, win records, sessions, history,
+ * and both legacy {@code pity} + full Michi {@code pityEx} per-player states.
  */
 public final class LotteryData extends SavedData {
     private static final String FILE = "lottery";
@@ -29,22 +30,20 @@ public final class LotteryData extends SavedData {
     private int nextTypeId = 1;
     private final TreeMap<Integer, TicketType> types = new TreeMap<>();
     private final Map<String, WinRecord> wins = new HashMap<>();
-    /** Pity counters: player -> type id -> draws in a row without a prize of the type's pity tier. */
+    /** Legacy primary pity counters: player -> type id -> draws without primary pity tier. */
     private final Map<UUID, Map<Integer, Integer>> pity = new HashMap<>();
+    /** Extended Michi pity states: player -> type id -> PityState (tracks, upPending, Capturing Radiance, Fate Points, pull count). */
+    private final Map<UUID, Map<Integer, PityState>> pityStates = new HashMap<>();
     private int nextPoolId = 1;
     private final TreeMap<Integer, PrizePool> prizePools = new TreeMap<>();
     private int nextVoucherId = 1;
     private final TreeMap<Integer, VoucherType> vouchers = new TreeMap<>();
-    /** Paid-for but not yet collected gacha pulls, one per player. */
     private final Map<UUID, com.chatmiao.lottery.logic.HubSession> sessions = new HashMap<>();
-    /** Gacha history per player, newest first, at most {@link #HISTORY_LIMIT} entries. */
     private final Map<UUID, java.util.ArrayDeque<PullRecord>> history = new HashMap<>();
     public static final int HISTORY_LIMIT = 100;
     private int nextHubRoundId = 1;
-    /** Item ids each player has ever pulled from a gacha pool (for the "NEW" badge). */
     private final Map<UUID, java.util.Set<String>> collection = new HashMap<>();
 
-    /** Records that {@code player} got {@code itemKey}. @return true if this is the first time */
     public boolean markObtained(UUID player, String itemKey) {
         boolean fresh = collection.computeIfAbsent(player, k -> new java.util.HashSet<>()).add(itemKey);
         if (fresh) setDirty();
@@ -61,7 +60,6 @@ public final class LotteryData extends SavedData {
         return vouchers.get(id);
     }
 
-    /** Create (id <= 0) or update a voucher type. Statistics are never taken from the input. */
     public VoucherType saveVoucher(VoucherType input) {
         input.sanitize();
         VoucherType stored = input.copy();
@@ -114,9 +112,30 @@ public final class LotteryData extends SavedData {
         return h == null ? List.of() : new java.util.ArrayList<>(h);
     }
 
+    private static final SavedDataType<LotteryData> TYPE = new SavedDataType<>(
+            LotteryMod.id(FILE),
+            level -> new LotteryData(),
+            level -> {
+                HolderLookup.Provider regs = level == null ? null : level.registryAccess();
+                return CompoundTag.CODEC.flatXmap(
+                        tag -> {
+                            try {
+                                return DataResult.success(load(tag, regs));
+                            } catch (RuntimeException ex) {
+                                return DataResult.error(() -> "Invalid lottery data: " + ex);
+                            }
+                        },
+                        data -> {
+                            try {
+                                return DataResult.success(data.save(new CompoundTag(), regs));
+                            } catch (RuntimeException ex) {
+                                return DataResult.error(() -> "Cannot encode lottery data: " + ex);
+                            }
+                        });
+            });
+
     public static LotteryData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(LotteryData::new, LotteryData::load, null), FILE);
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 
     // ---------------- types ----------------
@@ -129,10 +148,6 @@ public final class LotteryData extends SavedData {
         return types.get(id);
     }
 
-    /**
-     * Create (id <= 0) or update a type from terminal input. Statistics are never taken from the input.
-     * @return the stored type
-     */
     public TicketType saveType(TicketType input) {
         input.sanitize();
         TicketType stored;
@@ -149,6 +164,7 @@ public final class LotteryData extends SavedData {
         }
         adoptInline(stored);
         relink(stored);
+        stored.consolidatedRates = PityEngine.computeConsolidatedRates(stored);
         types.put(stored.id, stored);
         TicketNames.put(stored.id, stored.name);
         setDirty();
@@ -165,7 +181,6 @@ public final class LotteryData extends SavedData {
         return prizePools.get(id);
     }
 
-    /** Create (id <= 0) or update a shared pool; every type using it sees the change right away. @return null if full */
     public PrizePool savePrizePool(PrizePool input) {
         input.sanitize();
         PrizePool stored = input.copy();
@@ -175,11 +190,13 @@ public final class LotteryData extends SavedData {
         }
         prizePools.put(stored.id, stored);
         relinkAll();
+        for (TicketType u : usersOf(stored.id)) {
+            u.consolidatedRates = PityEngine.computeConsolidatedRates(u);
+        }
         setDirty();
         return stored;
     }
 
-    /** Types (by id) whose slots reference the pool. */
     public List<TicketType> usersOf(int poolId) {
         List<TicketType> out = new java.util.ArrayList<>();
         for (TicketType t : types.values()) {
@@ -193,7 +210,6 @@ public final class LotteryData extends SavedData {
         return out;
     }
 
-    /** Deletes an unused pool. @return false if it doesn't exist or some type still uses it */
     public boolean deletePrizePool(int id) {
         if (!prizePools.containsKey(id) || !usersOf(id).isEmpty()) return false;
         prizePools.remove(id);
@@ -201,7 +217,6 @@ public final class LotteryData extends SavedData {
         return true;
     }
 
-    /** Pool id -> "#3 名称" of every type using it (for the pool screen). */
     public Map<Integer, List<String>> poolUsage() {
         Map<Integer, List<String>> map = new HashMap<>();
         for (TicketType t : types.values()) {
@@ -215,10 +230,6 @@ public final class LotteryData extends SavedData {
         return map;
     }
 
-    /**
-     * Turns self-contained slots (poolId 0 with items: saves from before shared pools, or code that builds a type
-     * by hand) into shared pools named "类型名·池名". Empty self-contained slots are dropped.
-     */
     private boolean adoptInline(TicketType t) {
         boolean changed = false;
         for (java.util.Iterator<TicketType.Pool> it = t.pools.iterator(); it.hasNext(); ) {
@@ -268,7 +279,6 @@ public final class LotteryData extends SavedData {
         setDirty();
     }
 
-    /** A fresh, never-used win id like {@code W7-K3F9Q2XA}. */
     public String newWinId(int typeId, RandomSource random) {
         String alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
         while (true) {
@@ -279,20 +289,66 @@ public final class LotteryData extends SavedData {
         }
     }
 
-    // ---------------- pity ----------------
+    // ---------------- pity & Michi PityState ----------------
 
     public int pity(UUID player, int typeId) {
+        Map<Integer, PityState> ex = pityStates.get(player);
+        if (ex != null && ex.containsKey(typeId)) {
+            TicketType t = types.get(typeId);
+            int primary = t != null ? t.primaryTrackIndex() : 0;
+            if (primary >= 0) return ex.get(typeId).count(primary);
+        }
         Map<Integer, Integer> m = pity.get(player);
         return m == null ? 0 : m.getOrDefault(typeId, 0);
     }
 
     public void setPity(UUID player, int typeId, int value) {
-        if (value <= 0) {
-            Map<Integer, Integer> m = pity.get(player);
-            if (m != null && m.remove(typeId) != null) setDirty();
+        PityState st = pityState(player, typeId);
+        TicketType t = types.get(typeId);
+        int primary = t != null ? Math.max(0, t.primaryTrackIndex()) : 0;
+        st.setCount(primary, Math.max(0, value));
+        setPityState(player, typeId, st);
+    }
+
+    /** Returns a mutable copy of {@code player}'s Michi {@link PityState} for {@code typeId}. */
+    public PityState pityState(UUID player, int typeId) {
+        Map<Integer, PityState> ex = pityStates.get(player);
+        if (ex != null && ex.containsKey(typeId)) {
+            return ex.get(typeId).copy();
+        }
+        PityState st = new PityState();
+        int legacy = pity.getOrDefault(player, Map.of()).getOrDefault(typeId, 0);
+        if (legacy > 0) {
+            TicketType t = types.get(typeId);
+            int primary = t != null ? Math.max(0, t.primaryTrackIndex()) : 0;
+            st.setCount(primary, legacy);
+        }
+        return st;
+    }
+
+    /** Persists {@code state} (even when primary count == 0 if upPending/radianceStreak/fatePoints/totalPulls are set!) and mirrors primary count to legacy {@code pity}. */
+    public void setPityState(UUID player, int typeId, PityState state) {
+        if (state == null || state.isDefault()) {
+            Map<Integer, PityState> ex = pityStates.get(player);
+            if (ex != null) ex.remove(typeId);
+            Map<Integer, Integer> leg = pity.get(player);
+            if (leg != null) leg.remove(typeId);
+            setDirty();
             return;
         }
-        pity.computeIfAbsent(player, k -> new HashMap<>()).put(typeId, value);
+        PityState copy = state.copy();
+        copy.sanitize();
+        pityStates.computeIfAbsent(player, k -> new HashMap<>()).put(typeId, copy);
+
+        TicketType t = types.get(typeId);
+        int primary = t != null ? Math.max(0, t.primaryTrackIndex()) : 0;
+        int primaryCount = copy.count(primary);
+        if (primaryCount > 0) {
+            pity.computeIfAbsent(player, k -> new HashMap<>()).put(typeId, primaryCount);
+        } else {
+            Map<Integer, Integer> leg = pity.get(player);
+            if (leg != null) leg.remove(typeId);
+        }
         setDirty();
     }
 
@@ -300,15 +356,15 @@ public final class LotteryData extends SavedData {
 
     private static LotteryData load(CompoundTag tag, HolderLookup.Provider provider) {
         LotteryData data = new LotteryData();
-        data.nextTypeId = Math.max(1, tag.getInt("nextTypeId"));
-        for (Tag t : tag.getList("types", Tag.TAG_COMPOUND)) {
-            TicketType type = TicketType.load((CompoundTag) t, provider);
+        data.nextTypeId = Math.max(1, tag.getIntOr("nextTypeId", 1));
+        for (CompoundTag t : LotteryNbt.compoundList(tag, "types")) {
+            TicketType type = TicketType.load(t, provider);
             data.types.put(type.id, type);
             data.nextTypeId = Math.max(data.nextTypeId, type.id + 1);
         }
-        data.nextPoolId = Math.max(1, tag.getInt("nextPoolId"));
-        for (Tag t : tag.getList("prizePools", Tag.TAG_COMPOUND)) {
-            PrizePool p = PrizePool.load((CompoundTag) t, provider);
+        data.nextPoolId = Math.max(1, tag.getIntOr("nextPoolId", 1));
+        for (CompoundTag t : LotteryNbt.compoundList(tag, "prizePools")) {
+            PrizePool p = PrizePool.load(t, provider);
             data.prizePools.put(p.id, p);
             data.nextPoolId = Math.max(data.nextPoolId, p.id + 1);
         }
@@ -317,63 +373,84 @@ public final class LotteryData extends SavedData {
         for (TicketType type : data.types.values()) {
             for (TicketType.Pool slot : type.pools) {
                 if (slot.tier >= 0) continue;
-                // 0.4.0-beta.1/2 kept the rarity on the shared pool; it now belongs to each type's reference
                 PrizePool src = data.prizePools.get(slot.poolId);
                 slot.tier = src != null && src.legacyTier >= 0 ? src.legacyTier : 0;
                 migrated = true;
             }
         }
         data.relinkAll();
+        for (TicketType type : data.types.values()) {
+            if ((type.consolidatedRates == null || type.consolidatedRates.length == 0) && !type.effectiveTracks().isEmpty()) {
+                type.consolidatedRates = PityEngine.computeConsolidatedRates(type);
+            }
+        }
         if (migrated) {
             com.chatmiao.lottery.LotteryMod.LOGGER.info("Moved per-type prize pools into shared pools ({} pools)", data.prizePools.size());
             data.setDirty();
         }
-        for (Tag t : tag.getList("wins", Tag.TAG_COMPOUND)) {
-            WinRecord r = WinRecord.load((CompoundTag) t, provider);
+        for (CompoundTag t : LotteryNbt.compoundList(tag, "wins")) {
+            WinRecord r = WinRecord.load(t, provider);
             data.wins.put(r.winId, r);
         }
-        for (Tag t : tag.getList("pity", Tag.TAG_COMPOUND)) {
-            CompoundTag p = (CompoundTag) t;
-            if (!p.hasUUID("player")) continue;
-            int n = p.getInt("count");
-            if (n > 0) data.pity.computeIfAbsent(p.getUUID("player"), k -> new HashMap<>()).put(p.getInt("type"), n);
+        for (CompoundTag p : LotteryNbt.compoundList(tag, "pity")) {
+            UUID uid = LotteryNbt.getUuid(p, "player");
+            if (uid == null) continue;
+            int n = p.getIntOr("count", 0);
+            int typeId = p.getIntOr("type", 0);
+            if (n > 0) {
+                data.pity.computeIfAbsent(uid, k -> new HashMap<>()).put(typeId, n);
+                PityState st = new PityState();
+                TicketType tt = data.types.get(typeId);
+                int primary = tt != null ? Math.max(0, tt.primaryTrackIndex()) : 0;
+                st.setCount(primary, n);
+                data.pityStates.computeIfAbsent(uid, k -> new HashMap<>()).put(typeId, st);
+            }
         }
-        data.nextVoucherId = Math.max(1, tag.getInt("nextVoucherId"));
-        for (Tag t : tag.getList("vouchers", Tag.TAG_COMPOUND)) {
-            VoucherType v = VoucherType.load((CompoundTag) t);
+        if (tag.contains("pityEx")) {
+            for (CompoundTag px : LotteryNbt.compoundList(tag, "pityEx")) {
+                UUID uid = LotteryNbt.getUuid(px, "player");
+                if (uid == null) continue;
+                int typeId = px.getIntOr("type", 0);
+                PityState st = PityState.load(px.getCompoundOrEmpty("state"));
+                if (!st.isDefault()) {
+                    data.pityStates.computeIfAbsent(uid, k -> new HashMap<>()).put(typeId, st);
+                }
+            }
+        }
+        data.nextVoucherId = Math.max(1, tag.getIntOr("nextVoucherId", 1));
+        for (CompoundTag t : LotteryNbt.compoundList(tag, "vouchers")) {
+            VoucherType v = VoucherType.load(t);
             data.vouchers.put(v.id, v);
             data.nextVoucherId = Math.max(data.nextVoucherId, v.id + 1);
         }
-        data.nextHubRoundId = Math.max(1, tag.getInt("nextHubRoundId"));
-        for (Tag t : tag.getList("sessions", Tag.TAG_COMPOUND)) {
-            CompoundTag s = (CompoundTag) t;
-            if (!s.hasUUID("player")) continue;
+        data.nextHubRoundId = Math.max(1, tag.getIntOr("nextHubRoundId", 1));
+        for (CompoundTag s : LotteryNbt.compoundList(tag, "sessions")) {
+            UUID uid = LotteryNbt.getUuid(s, "player");
+            if (uid == null) continue;
             try {
-                data.sessions.put(s.getUUID("player"), com.chatmiao.lottery.logic.HubSession.load(s.getCompound("session"), provider));
+                data.sessions.put(uid, com.chatmiao.lottery.logic.HubSession.load(s.getCompoundOrEmpty("session"), provider));
             } catch (RuntimeException e) {
-                com.chatmiao.lottery.LotteryMod.LOGGER.error("Dropping unreadable gacha session of {}", s.getUUID("player"), e);
+                com.chatmiao.lottery.LotteryMod.LOGGER.error("Dropping unreadable gacha session of {}", uid, e);
             }
         }
-        for (Tag t : tag.getList("history", Tag.TAG_COMPOUND)) {
-            CompoundTag h = (CompoundTag) t;
-            if (!h.hasUUID("player")) continue;
+        for (CompoundTag h : LotteryNbt.compoundList(tag, "history")) {
+            UUID uid = LotteryNbt.getUuid(h, "player");
+            if (uid == null) continue;
             java.util.ArrayDeque<PullRecord> list = new java.util.ArrayDeque<>();
-            for (Tag r : h.getList("records", Tag.TAG_COMPOUND)) list.addLast(PullRecord.load((CompoundTag) r, provider));
-            data.history.put(h.getUUID("player"), list);
+            for (CompoundTag r : LotteryNbt.compoundList(h, "records")) list.addLast(PullRecord.load(r, provider));
+            data.history.put(uid, list);
         }
-        for (Tag t : tag.getList("collection", Tag.TAG_COMPOUND)) {
-            CompoundTag c = (CompoundTag) t;
-            if (!c.hasUUID("player")) continue;
-            java.util.Set<String> set = new java.util.HashSet<>();
-            for (Tag s : c.getList("items", Tag.TAG_STRING)) set.add(s.getAsString());
-            data.collection.put(c.getUUID("player"), set);
+        for (CompoundTag c : LotteryNbt.compoundList(tag, "collection")) {
+            UUID uid = LotteryNbt.getUuid(c, "player");
+            if (uid == null) continue;
+            java.util.Set<String> set = new java.util.HashSet<>(LotteryNbt.stringList(c, "items"));
+            data.collection.put(uid, set);
         }
         TicketNames.replaceAll(data.typeNames());
         VoucherNames.replaceAll(data.voucherInfo());
         return data;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
         tag.putInt("nextTypeId", nextTypeId);
         ListTag typeList = new ListTag();
@@ -390,13 +467,25 @@ public final class LotteryData extends SavedData {
         for (Map.Entry<UUID, Map<Integer, Integer>> e : pity.entrySet()) {
             for (Map.Entry<Integer, Integer> c : e.getValue().entrySet()) {
                 CompoundTag p = new CompoundTag();
-                p.putUUID("player", e.getKey());
+                LotteryNbt.putUuid(p, "player", e.getKey());
                 p.putInt("type", c.getKey());
                 p.putInt("count", c.getValue());
                 pityList.add(p);
             }
         }
         tag.put("pity", pityList);
+        ListTag pityExList = new ListTag();
+        for (Map.Entry<UUID, Map<Integer, PityState>> e : pityStates.entrySet()) {
+            for (Map.Entry<Integer, PityState> c : e.getValue().entrySet()) {
+                if (c.getValue().isDefault()) continue;
+                CompoundTag px = new CompoundTag();
+                LotteryNbt.putUuid(px, "player", e.getKey());
+                px.putInt("type", c.getKey());
+                px.put("state", c.getValue().save());
+                pityExList.add(px);
+            }
+        }
+        tag.put("pityEx", pityExList);
         tag.putInt("nextVoucherId", nextVoucherId);
         ListTag voucherList = new ListTag();
         for (VoucherType v : vouchers.values()) voucherList.add(v.save());
@@ -405,7 +494,7 @@ public final class LotteryData extends SavedData {
         ListTag sessionList = new ListTag();
         for (Map.Entry<UUID, com.chatmiao.lottery.logic.HubSession> e : sessions.entrySet()) {
             CompoundTag s = new CompoundTag();
-            s.putUUID("player", e.getKey());
+            LotteryNbt.putUuid(s, "player", e.getKey());
             s.put("session", e.getValue().save(provider));
             sessionList.add(s);
         }
@@ -413,7 +502,7 @@ public final class LotteryData extends SavedData {
         ListTag historyList = new ListTag();
         for (Map.Entry<UUID, java.util.ArrayDeque<PullRecord>> e : history.entrySet()) {
             CompoundTag h = new CompoundTag();
-            h.putUUID("player", e.getKey());
+            LotteryNbt.putUuid(h, "player", e.getKey());
             ListTag records = new ListTag();
             for (PullRecord r : e.getValue()) records.add(r.save(provider));
             h.put("records", records);
@@ -423,7 +512,7 @@ public final class LotteryData extends SavedData {
         ListTag collectionList = new ListTag();
         for (Map.Entry<UUID, java.util.Set<String>> e : collection.entrySet()) {
             CompoundTag c = new CompoundTag();
-            c.putUUID("player", e.getKey());
+            LotteryNbt.putUuid(c, "player", e.getKey());
             ListTag items = new ListTag();
             for (String s : e.getValue()) items.add(net.minecraft.nbt.StringTag.valueOf(s));
             c.put("items", items);

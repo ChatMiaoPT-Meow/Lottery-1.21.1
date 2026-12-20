@@ -1,0 +1,11 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "lottery:item/scratch_ticket",
+    "tints": [
+      {
+        "type": "lottery:scratch_ticket"
+      }
+    ]
+  }
+}

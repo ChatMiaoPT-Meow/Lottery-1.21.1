@@ -22,3 +22,22 @@ type = "required"
 versionRange = "${minecraft_version_range}"
 ordering = "NONE"
 side = "BOTH"
+
+# Optional soft dependency: when module_shop is installed, ShopCompat automatically enables
+# star-coin shortfall top-up, direct currency pulls, and full-inventory mailbox overflow protection.
+# When absent, Lottery runs 100% standalone with zero missing-class or startup errors.
+[[dependencies.${mod_id}]]
+modId = "module_shop"
+type = "optional"
+versionRange = "[1.1.0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+# Required client UI library: every Lottery screen is drawn with AtomLib (Skija + Yoga). Dedicated servers do
+# not need it (side = "CLIENT"); server-side code must never reference AtomLib classes.
+[[dependencies.${mod_id}]]
+modId = "atomlib"
+type = "required"
+versionRange = "${atomlib_version_range}"
+ordering = "AFTER"
+side = "CLIENT"

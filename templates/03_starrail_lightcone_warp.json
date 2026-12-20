@@ -1,0 +1,172 @@
+{
+  "schema": "lottery_michi_template_v1",
+  "name": "流光定影·光锥跃迁",
+  "wishAnim": "card_deal",
+  "autoVoucherName": "星轨专票",
+  "autoVoucherColor": "#FFD05B",
+  "costSingle": 1,
+  "multiCount": 10,
+  "costMulti": 10,
+  "rates": {
+    "tier5_bp": 80,
+    "tier4_bp": 660,
+    "tier3_bp": 9260,
+    "empty_bp": 0
+  },
+  "michiRules": {
+    "hard5": 80,
+    "soft5Start": 66,
+    "soft5StepBp": 700,
+    "up5Enabled": true,
+    "up5RateBp": 7500,
+    "hard4": 10,
+    "soft4Start": 9,
+    "soft4StepBp": 5000,
+    "up4Enabled": true,
+    "up4RateBp": 7500,
+    "guaranteeTier": 3,
+    "capturingRadiance": false,
+    "epitomizedPath": false,
+    "maxFatePoints": 1,
+    "maxPullsPerPlayer": 0
+  },
+  "byproducts": {
+    "enabled": true,
+    "stardustItem": {
+      "id": "minecraft:amethyst_shard",
+      "customName": "无主的星尘",
+      "glint": true
+    },
+    "stardustCount": 15,
+    "starglitterItem": {
+      "id": "minecraft:echo_shard",
+      "customName": "无主的星辉",
+      "glint": true
+    },
+    "starglitterTier3Count": 2,
+    "starglitterTier4Count": 10
+  },
+  "buckets": {
+    "star5_up": [
+      {
+        "id": "minecraft:beacon",
+        "customName": "★5 于夜色中·流光信标 [UP]",
+        "glint": true,
+        "weight": 100,
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "star5_standard": [
+      {
+        "id": "minecraft:conduit",
+        "customName": "★5 银河铁道之夜·潮涌核",
+        "glint": true,
+        "weight": 34,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:end_crystal",
+        "customName": "★5 但战斗还未结束·星核",
+        "glint": true,
+        "weight": 33,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:dragon_breath",
+        "customName": "★5 以世界之名·龙息瓶",
+        "glint": true,
+        "weight": 33,
+        "min": 4,
+        "max": 4
+      }
+    ],
+    "star4_up": [
+      {
+        "id": "minecraft:recovery_compass",
+        "customName": "★4 星海巡航罗盘 [UP]",
+        "glint": true,
+        "weight": 34,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:spyglass",
+        "customName": "★4 晚安与睡颜远镜 [UP]",
+        "glint": true,
+        "weight": 33,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:clock",
+        "customName": "★4 舞！舞！舞！怀表 [UP]",
+        "glint": true,
+        "weight": 33,
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "star4_standard": [
+      {
+        "id": "minecraft:amethyst_cluster",
+        "customName": "★4 漫游指南晶簇",
+        "weight": 50,
+        "min": 4,
+        "max": 8
+      },
+      {
+        "id": "minecraft:diamond",
+        "customName": "★4 星琼凝晶",
+        "weight": 50,
+        "min": 3,
+        "max": 5
+      }
+    ],
+    "star3_base": [
+      {
+        "id": "minecraft:iron_ingot",
+        "customName": "★3 精锻良铁锭",
+        "weight": 25,
+        "min": 4,
+        "max": 8
+      },
+      {
+        "id": "minecraft:gold_ingot",
+        "customName": "★3 摩拉金铸锭",
+        "weight": 20,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:lapis_lazuli",
+        "customName": "★3 讨龙英杰青金",
+        "weight": 20,
+        "min": 6,
+        "max": 12
+      },
+      {
+        "id": "minecraft:experience_bottle",
+        "customName": "★3 流浪者的经验瓶",
+        "weight": 20,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:cooked_beef",
+        "customName": "★3 甜甜花酿烤肉",
+        "weight": 15,
+        "min": 6,
+        "max": 10
+      }
+    ]
+  },
+  "shopBridge": {
+    "payMode": 1,
+    "unitPrice": 160,
+    "costSingle": 160,
+    "costMulti": 1600
+  }
+}

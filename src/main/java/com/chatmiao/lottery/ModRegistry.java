@@ -54,35 +54,37 @@ public final class ModRegistry {
                     .persistent(WinTicketData.CODEC).networkSynchronized(WinTicketData.STREAM_CODEC).build());
 
     // ---- blocks ----
-    private static BlockBehaviour.Properties stationProps(MapColor color) {
+    private static BlockBehaviour.Properties stationProps(BlockBehaviour.Properties base, MapColor color) {
         // Effectively indestructible for non-OPs (see CommonEvents), immune to explosions and pistons.
-        return BlockBehaviour.Properties.of().mapColor(color).strength(2.5F, 3600000.0F)
-                .sound(SoundType.WOOD).pushReaction(PushReaction.BLOCK);
+        return base.mapColor(color).strength(2.5F, 3600000.0F)
+                .sound(SoundType.WOOD).pushReaction(PushReaction.IMMOVEABLE);
     }
 
     public static final DeferredBlock<ScratchTableBlock> SCRATCH_TABLE =
-            BLOCKS.register("scratch_table", () -> new ScratchTableBlock(stationProps(MapColor.COLOR_GREEN).noOcclusion()));
+            BLOCKS.registerBlock("scratch_table", ScratchTableBlock::new,
+                    props -> stationProps(props, MapColor.COLOR_GREEN).noOcclusion());
     public static final DeferredBlock<RedeemStationBlock> REDEEM_STATION =
-            BLOCKS.register("redeem_station", () -> new RedeemStationBlock(stationProps(MapColor.COLOR_RED).noOcclusion()
-                    .lightLevel(s -> s.getValue(RedeemStationBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER ? 7 : 0)));
+            BLOCKS.registerBlock("redeem_station", RedeemStationBlock::new,
+                    props -> stationProps(props, MapColor.COLOR_RED).noOcclusion()
+                            .lightLevel(s -> s.getValue(RedeemStationBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER ? 7 : 0));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ScratchTableBlockEntity>> SCRATCH_TABLE_BE =
             BLOCK_ENTITIES.register("scratch_table", () ->
-                    BlockEntityType.Builder.of(ScratchTableBlockEntity::new, SCRATCH_TABLE.get()).build(null));
+                    new BlockEntityType<>(ScratchTableBlockEntity::new, SCRATCH_TABLE.get()));
 
     // ---- items ----
-    public static final DeferredItem<LotteryTerminalItem> LOTTERY_TERMINAL = ITEMS.register("lottery_terminal",
-            () -> new LotteryTerminalItem(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
-    public static final DeferredItem<ScratchTicketItem> SCRATCH_TICKET = ITEMS.register("scratch_ticket",
-            () -> new ScratchTicketItem(new Item.Properties().stacksTo(64)));
-    public static final DeferredItem<WinningTicketItem> WINNING_TICKET = ITEMS.register("winning_ticket",
-            () -> new WinningTicketItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
-    public static final DeferredItem<com.chatmiao.lottery.item.VoucherItem> VOUCHER = ITEMS.register("voucher",
-            () -> new com.chatmiao.lottery.item.VoucherItem(new Item.Properties().stacksTo(64).rarity(Rarity.UNCOMMON)));
-    public static final DeferredItem<OpBlockItem> SCRATCH_TABLE_ITEM = ITEMS.register("scratch_table",
-            () -> new OpBlockItem(SCRATCH_TABLE.get(), new Item.Properties()));
-    public static final DeferredItem<OpBlockItem> REDEEM_STATION_ITEM = ITEMS.register("redeem_station",
-            () -> new OpBlockItem(REDEEM_STATION.get(), new Item.Properties().stacksTo(16)));
+    public static final DeferredItem<LotteryTerminalItem> LOTTERY_TERMINAL = ITEMS.registerItem("lottery_terminal",
+            LotteryTerminalItem::new, props -> props.stacksTo(1).rarity(Rarity.EPIC));
+    public static final DeferredItem<ScratchTicketItem> SCRATCH_TICKET = ITEMS.registerItem("scratch_ticket",
+            ScratchTicketItem::new, props -> props.stacksTo(64));
+    public static final DeferredItem<WinningTicketItem> WINNING_TICKET = ITEMS.registerItem("winning_ticket",
+            WinningTicketItem::new, props -> props.stacksTo(1).rarity(Rarity.RARE));
+    public static final DeferredItem<com.chatmiao.lottery.item.VoucherItem> VOUCHER = ITEMS.registerItem("voucher",
+            com.chatmiao.lottery.item.VoucherItem::new, props -> props.stacksTo(64).rarity(Rarity.UNCOMMON));
+    public static final DeferredItem<OpBlockItem> SCRATCH_TABLE_ITEM = ITEMS.registerItem("scratch_table",
+            props -> new OpBlockItem(SCRATCH_TABLE.get(), props.useBlockDescriptionPrefix()));
+    public static final DeferredItem<OpBlockItem> REDEEM_STATION_ITEM = ITEMS.registerItem("redeem_station",
+            props -> new OpBlockItem(REDEEM_STATION.get(), props.useBlockDescriptionPrefix().stacksTo(16)));
 
     // ---- creative tab ----
     // Always listed (no "operator items" option needed): the items guard themselves on the server — the terminal

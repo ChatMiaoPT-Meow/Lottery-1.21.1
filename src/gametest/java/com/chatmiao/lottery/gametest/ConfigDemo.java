@@ -11,15 +11,20 @@ import com.chatmiao.lottery.client.VoucherScreen;
 import com.chatmiao.lottery.data.HubEntry;
 import com.chatmiao.lottery.data.PrizePool;
 import com.chatmiao.lottery.logic.TerminalService;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -85,7 +90,7 @@ public final class ConfigDemo {
         }
         if (recording && ticks % 2 == 0) {
             String name = String.format("cfg_%04d", frame++);
-            Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> {});
+            Screenshot.grab(mc.gameDirectory, name + ".png", mc.gameRenderer.mainRenderTarget(), 1, msg -> {});
         }
     }
 
@@ -93,28 +98,28 @@ public final class ConfigDemo {
     @SubscribeEvent
     public static void onRender(ScreenEvent.Render.Post event) {
         if (!ON || !scripted) return;
-        GuiGraphics g = event.getGuiGraphics();
+        GuiGraphicsExtractor g = event.getGuiGraphics();
         Screen s = event.getScreen();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 1000);
+        g.nextStratum();
+        g.pose().pushMatrix();
         if (!caption.isEmpty()) {
             var font = Minecraft.getInstance().font;
             // in the strip above the windows, so it never covers the UI being shown
             int w = font.width(caption) + 16, x = (s.width - w) / 2;
             g.fill(x, 0, x + w, 11, 0xE0101018);
             g.fill(x, 0, x + 2, 11, 0xFFFFC94A);
-            g.drawString(font, caption, x + 9, 2, 0xFFFFFFFF, false);
+            g.text(font, caption, x + 9, 2, 0xFFFFFFFF, false);
         }
         int age = ticks - clickAt;
         if (age >= 0 && age < 8) {
             int r = 3 + age * 2, a = (int) ((1 - age / 8F) * 220);
-            g.renderOutline((int) curX - r, (int) curY - r, r * 2, r * 2, (a << 24) | 0xFFC94A);
+            g.outline((int) curX - r, (int) curY - r, r * 2, r * 2, (a << 24) | 0xFFC94A);
         }
         drawCursor(g, (int) curX, (int) curY);
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
-    private static void drawCursor(GuiGraphics g, int x, int y) {
+    private static void drawCursor(GuiGraphicsExtractor g, int x, int y) {
         // a small arrow: black outline, white fill
         int[] widths = {1, 2, 3, 4, 5, 6, 7, 8, 5, 5, 3, 2};
         for (int row = 0; row < widths.length; row++) g.fill(x - 1, y + row - 1, x + widths[row] + 1, y + row + 1, 0xFF000000);
@@ -175,10 +180,11 @@ public final class ConfigDemo {
 
     private static void click() {
         add(mc -> {
-            Screen s = mc.screen;
+            Screen s = mc.gui.screen();
             if (s != null) {
-                s.mouseClicked(curX, curY, 0);
-                s.mouseReleased(curX, curY, 0);
+                MouseButtonEvent ev = new MouseButtonEvent(curX, curY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+                s.mouseClicked(ev, false);
+                s.mouseReleased(ev);
             }
             clickAt = ticks;
             return 6;
@@ -195,8 +201,8 @@ public final class ConfigDemo {
         clickOn(() -> center(widget(field)));
         add(mc -> {
             EditBox box = (EditBox) widget(field);
-            if (box != null) {
-                mc.screen.setFocused(box);
+            if (box != null && mc.gui.screen() != null) {
+                mc.gui.screen().setFocused(box);
                 box.setValue("");
             }
             return 2;
@@ -204,7 +210,7 @@ public final class ConfigDemo {
         for (char c : text.toCharArray()) {
             add(mc -> {
                 EditBox box = (EditBox) widget(field);
-                if (box != null) box.charTyped(c, 0);
+                if (box != null) box.charTyped(new CharacterEvent(c));
                 return 2;
             });
         }
@@ -224,12 +230,12 @@ public final class ConfigDemo {
     }
 
     private static int intField(String name) {
-        Object v = field(Minecraft.getInstance().screen, name);
+        Object v = field(Minecraft.getInstance().gui.screen(), name);
         return v instanceof Integer i ? i : 0;
     }
 
     private static AbstractWidget widget(String name) {
-        Screen s = Minecraft.getInstance().screen;
+        Screen s = Minecraft.getInstance().gui.screen();
         return s == null ? null : (AbstractWidget) field(s, name);
     }
 
@@ -239,7 +245,7 @@ public final class ConfigDemo {
 
     private static Supplier<float[]> button(String key, Object... args) {
         return () -> {
-            Screen s = Minecraft.getInstance().screen;
+            Screen s = Minecraft.getInstance().gui.screen();
             if (s == null) return null;
             String label = Component.translatable(key, args).getString();
             for (var c : s.children()) {
@@ -257,7 +263,7 @@ public final class ConfigDemo {
     /** One arrow ("prev"/"next") of a ◀ value ▶ stepper field. */
     private static Supplier<float[]> stepper(String name, String arrow) {
         return () -> {
-            Screen s = Minecraft.getInstance().screen;
+            Screen s = Minecraft.getInstance().gui.screen();
             Object st = s == null ? null : field(s, name);
             return st == null ? null : center((AbstractWidget) field(st, arrow));
         };
@@ -267,7 +273,7 @@ public final class ConfigDemo {
     @SuppressWarnings("unchecked")
     private static Supplier<float[]> availRow(String name) {
         return () -> {
-            List<PrizePool> pools = (List<PrizePool>) field(Minecraft.getInstance().screen, "prizePools");
+            List<PrizePool> pools = (List<PrizePool>) field(Minecraft.getInstance().gui.screen(), "prizePools");
             if (pools == null) return null;
             for (int i = 0; i < pools.size(); i++) {
                 if (pools.get(i).name.equals(name)) return new float[]{intField("colBX") + 40, intField("availY") + i * 12 + 6};
@@ -280,7 +286,7 @@ public final class ConfigDemo {
     @SuppressWarnings("unchecked")
     private static Supplier<float[]> result(Item item) {
         return () -> {
-            List<ItemStack> results = (List<ItemStack>) field(Minecraft.getInstance().screen, "results");
+            List<ItemStack> results = (List<ItemStack>) field(Minecraft.getInstance().gui.screen(), "results");
             if (results == null) return null;
             int cols = intField("resultCols");
             for (int i = 0; i < results.size(); i++) {
@@ -299,7 +305,7 @@ public final class ConfigDemo {
     @SuppressWarnings("unchecked")
     private static Supplier<float[]> hubRow(String name) {
         return () -> {
-            List<HubEntry> entries = (List<HubEntry>) field(Minecraft.getInstance().screen, "entries");
+            List<HubEntry> entries = (List<HubEntry>) field(Minecraft.getInstance().gui.screen(), "entries");
             if (entries == null) return null;
             for (int i = 0; i < entries.size(); i++) {
                 if (entries.get(i).name.equals(name)) return new float[]{intField("left") + 60, intField("bodyTop") + i * 30 + 14};
@@ -317,12 +323,12 @@ public final class ConfigDemo {
 
     private static void script() {
         Minecraft mc = Minecraft.getInstance();
-        mc.options.hideGui = true;
+        if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
         add(m -> {
             var server = m.getSingleplayerServer();
             server.execute(() -> {
                 ServerPlayer sp = server.getPlayerList().getPlayer(m.player.getUUID());
-                server.getPlayerList().op(sp.getGameProfile()); // the admin may use the terminal
+                server.getPlayerList().op(new NameAndId(sp.getGameProfile())); // the admin may use the terminal
                 sp.getInventory().clearContent();
                 TerminalService.openMenu(sp);
             });
@@ -334,10 +340,10 @@ public final class ConfigDemo {
         });
 
         say("① 右键彩票终端，进入「卡券设置」");
-        waitFor(() -> mc.screen instanceof TerminalMenuScreen, 40);
+        waitFor(() -> mc.gui.screen() instanceof TerminalMenuScreen, 40);
         wait(10);
         clickOn(button("gui.lottery.menu.vouchers"));
-        waitFor(() -> mc.screen instanceof VoucherScreen, 40);
+        waitFor(() -> mc.gui.screen() instanceof VoucherScreen, 40);
         wait(6);
 
         say("② 新建卡券「星辉券」，选金色，保存");
@@ -354,10 +360,10 @@ public final class ConfigDemo {
 
         say("④ 返回菜单，进入「奖池设置」");
         clickOn(button("gui.lottery.vouchers.back"));
-        waitFor(() -> mc.screen instanceof TerminalMenuScreen, 40);
+        waitFor(() -> mc.gui.screen() instanceof TerminalMenuScreen, 40);
         wait(8);
         clickOn(button("gui.lottery.menu.pools"));
-        waitFor(() -> mc.screen instanceof PrizePoolScreen, 40);
+        waitFor(() -> mc.gui.screen() instanceof PrizePoolScreen, 40);
         wait(6);
 
         say("⑤ 新建奖池「普通」：铁锭 ×8~16，保存");
@@ -388,10 +394,10 @@ public final class ConfigDemo {
 
         say("⑧ 返回菜单，进入「卡池设置」，新建「星辉十连」");
         clickOn(button("gui.lottery.menu.back"));
-        waitFor(() -> mc.screen instanceof TerminalMenuScreen, 40);
+        waitFor(() -> mc.gui.screen() instanceof TerminalMenuScreen, 40);
         wait(8);
         clickOn(button("gui.lottery.menu.types"));
-        waitFor(() -> mc.screen instanceof TerminalScreen, 40);
+        waitFor(() -> mc.gui.screen() instanceof TerminalScreen, 40);
         wait(6);
         clickOn(button("gui.lottery.terminal.new"));
         type("nameBox", "星辉十连");
@@ -438,14 +444,14 @@ public final class ConfigDemo {
 
         say("⑮ 玩家按 K 打开卡池，点「10 连」");
         add(m -> {
-            m.setScreen(null);
+            m.gui.setScreen(null);
             return 6;
         });
         add(m -> {
             net.minecraft.client.KeyMapping.click(ClientEvents.OPEN_HUB.getKey());
             return 4;
         });
-        waitFor(() -> mc.screen instanceof GachaScreen, 40);
+        waitFor(() -> mc.gui.screen() instanceof GachaScreen, 40);
         wait(14);
         clickOn(hubRow("星辉十连"));
         wait(10);
@@ -455,7 +461,7 @@ public final class ConfigDemo {
             return 1;
         });
         // summon → cards are dealt → flip them all
-        waitFor(() -> mc.screen instanceof PlayScreen, 200);
+        waitFor(() -> mc.gui.screen() instanceof PlayScreen, 200);
         wait(36);
         clickOn(button("gui.lottery.cards.flip_all"));
         wait(300);

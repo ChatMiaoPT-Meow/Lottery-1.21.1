@@ -1,17 +1,17 @@
 package com.chatmiao.lottery.block;
 
 import com.chatmiao.lottery.LotteryConfig;
-import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -31,7 +31,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * player who placed it. Stateless: everything it checks lives in the server ledger.
  */
 public class RedeemStationBlock extends HorizontalDirectionalBlock {
-    public static final MapCodec<RedeemStationBlock> CODEC = simpleCodec(RedeemStationBlock::new);
     public static final EnumProperty<DoubleBlockHalf> HALF = BlockStateProperties.DOUBLE_BLOCK_HALF;
 
     // the body fills the back half of the block, seen from its front (= FACING)
@@ -43,11 +42,6 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
     public RedeemStationBlock(Properties properties) {
         super(properties);
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(HALF, DoubleBlockHalf.LOWER));
-    }
-
-    @Override
-    protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
-        return CODEC;
     }
 
     @Override
@@ -71,7 +65,7 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         BlockPos pos = context.getClickedPos();
         Level level = context.getLevel();
-        if (pos.getY() >= level.getMaxBuildHeight() - 1 || !level.getBlockState(pos.above()).canBeReplaced(context)) {
+        if (pos.getY() >= level.getMaxY() || !level.getBlockState(pos.above()).canBeReplaced(context)) {
             return null;
         }
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite())
@@ -92,20 +86,21 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
 
     /** When one half disappears the other one goes too (without a second drop). */
     @Override
-    protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor, LevelAccessor level,
-                                     BlockPos pos, BlockPos neighborPos) {
+    protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess scheduledTickAccess,
+                                     BlockPos pos, Direction direction, BlockPos neighborPos, BlockState neighbor,
+                                     RandomSource random) {
         DoubleBlockHalf half = state.getValue(HALF);
         if (direction.getAxis() == Direction.Axis.Y && (half == DoubleBlockHalf.LOWER) == (direction == Direction.UP)) {
             boolean partner = neighbor.is(this) && neighbor.getValue(HALF) != half;
             return partner ? state.setValue(FACING, neighbor.getValue(FACING)) : Blocks.AIR.defaultBlockState();
         }
-        return super.updateShape(state, direction, neighbor, level, pos, neighborPos);
+        return super.updateShape(state, level, scheduledTickAccess, pos, direction, neighborPos, neighbor, random);
     }
 
     /** Breaking the upper half in creative must not leave a drop from the lower half. */
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-        if (!level.isClientSide && player.isCreative() && state.getValue(HALF) == DoubleBlockHalf.UPPER) {
+        if (!level.isClientSide() && player.isCreative() && state.getValue(HALF) == DoubleBlockHalf.UPPER) {
             BlockPos below = pos.below();
             BlockState lower = level.getBlockState(below);
             if (lower.is(this) && lower.getValue(HALF) == DoubleBlockHalf.LOWER) {
@@ -128,7 +123,7 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
 
     @Override
     protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
-        if (!player.hasPermissions(LotteryConfig.opLevel())) return 0.0F;
+        if (!LotteryConfig.hasOpPermission(player)) return 0.0F;
         return super.getDestroyProgress(state, player, level, pos);
     }
 }

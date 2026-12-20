@@ -1,5 +1,9 @@
 package com.chatmiao.lottery;
 
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /** Server-side config (world/serverconfig/lottery-server.toml). */
@@ -9,6 +13,8 @@ public final class LotteryConfig {
     public static final ModConfigSpec.IntValue MAX_GENERATE;
     public static final ModConfigSpec.IntValue NUMBER_RANGE;
     public static final ModConfigSpec.IntValue USE_DISTANCE;
+    public static final ModConfigSpec.BooleanValue SHOP_MAIL_FALLBACK;
+    public static final ModConfigSpec.IntValue DEFAULT_VOUCHER_PRICE;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -21,11 +27,41 @@ public final class LotteryConfig {
                 .defineInRange("numberRange", 30, 12, 99);
         USE_DISTANCE = b.comment("Max distance (blocks) between a player and a table/station for its GUI actions to be accepted.")
                 .defineInRange("useDistance", 8, 2, 64);
+        SHOP_MAIL_FALLBACK = b.comment("When Module-Shop (module_shop) is installed, automatically send overflow prizes into the player's shop mailbox instead of dropping them on the ground when their inventory is full.")
+                .define("enableShopMailFallback", true);
+        DEFAULT_VOUCHER_PRICE = b.comment("Default unit price in Module-Shop currency for 1 gacha voucher on newly created Michi banners (0 = auto-query Mall shelf price).")
+                .defineInRange("defaultShopVoucherPrice", 160, 0, 1_000_000);
         SPEC = b.build();
     }
 
     public static int opLevel() {
         return SPEC.isLoaded() ? OP_LEVEL.get() : 2;
+    }
+
+    public static PermissionCheck opPermissionCheck() {
+        return permissionCheckForLevel(opLevel());
+    }
+
+    public static PermissionCheck permissionCheckForLevel(int level) {
+        return switch (level) {
+            case 0 -> Commands.LEVEL_ALL;
+            case 1 -> Commands.LEVEL_MODERATORS;
+            case 2 -> Commands.LEVEL_GAMEMASTERS;
+            case 3 -> Commands.LEVEL_ADMINS;
+            default -> Commands.LEVEL_OWNERS;
+        };
+    }
+
+    public static boolean hasOpPermission(Player player) {
+        return player != null && opPermissionCheck().check(player.permissions());
+    }
+
+    public static boolean hasPermission(Player player, int level) {
+        return player != null && permissionCheckForLevel(level).check(player.permissions());
+    }
+
+    public static boolean hasOpPermission(CommandSourceStack src) {
+        return src != null && opPermissionCheck().check(src.permissions());
     }
 
     public static int maxGenerate() {
@@ -39,6 +75,14 @@ public final class LotteryConfig {
     public static double useDistanceSqr() {
         double d = SPEC.isLoaded() ? USE_DISTANCE.get() : 8;
         return d * d;
+    }
+
+    public static boolean shopMailFallback() {
+        return !SPEC.isLoaded() || SHOP_MAIL_FALLBACK.get();
+    }
+
+    public static int defaultVoucherPrice() {
+        return SPEC.isLoaded() ? DEFAULT_VOUCHER_PRICE.get() : 160;
     }
 
     private LotteryConfig() {}

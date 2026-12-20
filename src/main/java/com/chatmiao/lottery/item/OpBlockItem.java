@@ -18,9 +18,9 @@ public class OpBlockItem extends BlockItem {
     @Override
     public InteractionResult place(BlockPlaceContext context) {
         Player player = context.getPlayer();
-        if (player != null && !player.hasPermissions(LotteryConfig.opLevel())) {
-            if (!context.getLevel().isClientSide) {
-                player.displayClientMessage(Component.translatable("message.lottery.no_permission").withStyle(ChatFormatting.RED), true);
+        if (player != null && !LotteryConfig.hasOpPermission(player)) {
+            if (!context.getLevel().isClientSide()) {
+                player.sendOverlayMessage(Component.translatable("message.lottery.no_permission").withStyle(ChatFormatting.RED));
             }
             return InteractionResult.FAIL;
         }

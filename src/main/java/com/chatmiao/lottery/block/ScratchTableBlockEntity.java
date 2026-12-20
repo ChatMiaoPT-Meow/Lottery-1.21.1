@@ -5,12 +5,13 @@ import com.chatmiao.lottery.item.ScratchTicketItem;
 import com.chatmiao.lottery.logic.ScratchRound;
 import com.chatmiao.lottery.logic.ScratchService;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.world.Containers;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 
 import java.util.UUID;
 
@@ -43,7 +44,7 @@ public class ScratchTableBlockEntity extends BlockEntity {
             stock = 0;
         }
         setChanged();
-        if (level != null && !level.isClientSide) {
+        if (level != null && !level.isClientSide()) {
             BlockState state = getBlockState();
             boolean has = !isEmpty();
             if (state.hasProperty(ScratchTableBlock.HAS_TICKET) && state.getValue(ScratchTableBlock.HAS_TICKET) != has) {
@@ -52,9 +53,17 @@ public class ScratchTableBlockEntity extends BlockEntity {
         }
     }
 
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (level != null) {
+            dropContents(level, pos);
+        }
+        super.preRemoveSideEffects(pos, state);
+    }
+
     /** Called when the block is broken: unscratched tickets drop, a locked winning ticket drops as won. */
     public void dropContents(Level level, BlockPos pos) {
-        if (level.isClientSide) return;
+        if (level.isClientSide()) return;
         int left = stock;
         while (left > 0 && typeId > 0) {
             int n = Math.min(left, 64);
@@ -70,24 +79,24 @@ public class ScratchTableBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
-        if (owner != null) tag.putUUID("owner", owner);
-        tag.putString("ownerName", ownerName);
-        tag.putInt("typeId", typeId);
-        tag.putInt("stock", stock);
-        tag.putInt("nextRoundId", nextRoundId);
-        if (round != null) tag.put("round", round.save(registries));
+    protected void saveAdditional(ValueOutput out) {
+        super.saveAdditional(out);
+        if (owner != null) out.store("owner", UUIDUtil.CODEC, owner);
+        out.putString("ownerName", ownerName);
+        out.putInt("typeId", typeId);
+        out.putInt("stock", stock);
+        out.putInt("nextRoundId", nextRoundId);
+        if (round != null) out.store("round", ScratchRound.CODEC, round);
     }
 
     @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
-        owner = tag.hasUUID("owner") ? tag.getUUID("owner") : null;
-        ownerName = tag.getString("ownerName");
-        typeId = tag.getInt("typeId");
-        stock = tag.getInt("stock");
-        nextRoundId = Math.max(1, tag.getInt("nextRoundId"));
-        round = tag.contains("round") ? ScratchRound.load(tag.getCompound("round"), registries) : null;
+    protected void loadAdditional(ValueInput in) {
+        super.loadAdditional(in);
+        owner = in.read("owner", UUIDUtil.CODEC).orElse(null);
+        ownerName = in.getStringOr("ownerName", "");
+        typeId = in.getIntOr("typeId", 0);
+        stock = in.getIntOr("stock", 0);
+        nextRoundId = Math.max(1, in.getIntOr("nextRoundId", 1));
+        round = in.read("round", ScratchRound.CODEC).orElse(null);
     }
 }

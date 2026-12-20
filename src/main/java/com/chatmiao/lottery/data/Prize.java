@@ -1,7 +1,9 @@
 package com.chatmiao.lottery.data;
 
+import com.mojang.serialization.DynamicOps;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
@@ -48,13 +50,21 @@ public record Prize(ItemStack item, int count) {
     }
 
     public CompoundTag save(HolderLookup.Provider provider) {
+        return save(LotteryNbt.nbtOps(provider));
+    }
+
+    public CompoundTag save(DynamicOps<Tag> ops) {
         CompoundTag tag = new CompoundTag();
-        tag.put("item", item.save(provider));
+        tag.put("item", LotteryNbt.saveStack(item, ops));
         tag.putInt("count", count);
         return tag;
     }
 
     public static Prize load(CompoundTag tag, HolderLookup.Provider provider) {
-        return new Prize(ItemStack.parseOptional(provider, tag.getCompound("item")), tag.getInt("count"));
+        return load(tag, LotteryNbt.nbtOps(provider));
+    }
+
+    public static Prize load(CompoundTag tag, DynamicOps<Tag> ops) {
+        return new Prize(LotteryNbt.loadStack(tag.getCompoundOrEmpty("item"), ops), tag.getIntOr("count", 0));
     }
 }
