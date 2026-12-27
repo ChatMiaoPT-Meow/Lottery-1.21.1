@@ -1,5 +1,6 @@
 package com.chatmiao.lottery.client.shop;
 
+import cn.autoforged.module_shop.api.ApiVersion;
 import cn.autoforged.module_shop.api.client.ShopModules;
 import cn.autoforged.module_shop.api.client.ShopTheme;
 import cn.autoforged.module_shop.client.ui.render.Draw;
@@ -25,8 +26,8 @@ import java.lang.ref.WeakReference;
  * Concrete {@code Module-Shop} + {@code AtomLib} client UI & Skija vector adapter.
  * <p>
  * Loaded reflectively by {@link ShopClientCompat} <b>only</b> when {@code module_shop} is installed.
- * Registers {@link GachaAddonPage} into {@link ShopModules#registerPage} with {@link GachaScreen} as the automatic
- * vanilla fallback when {@code atomlib} is absent.
+ * On Module-Shop 2.1.0+ ({@code API 1.9+}) with {@code atomlib}, registers the Liquid Glass {@link GachaAddonPage}
+ * and the optional {@link GachaHomeWidget}; otherwise registers the automatic standalone {@link GachaScreen} fallback.
  */
 final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
     private static WeakReference<Screen> activeHostRef = new WeakReference<>(null);
@@ -37,17 +38,39 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
         activeHostRef = new WeakReference<>(screen);
     }
 
+    static void requestHubSync() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() != null) {
+            Network.sendToServer(new Payloads.Request(Payloads.Request.HUB));
+        }
+    }
+
+    private static boolean hasApi19() {
+        try {
+            return ApiVersion.atLeast(1, 9);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     @Override
     public void registerAddonPage(IEventBus modBus) {
         modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(() -> {
             boolean atomLoaded = ModList.get() != null && ModList.get().isLoaded(ShopClientCompat.ATOMLIB_MOD_ID);
-            if (atomLoaded) {
+            boolean api19 = hasApi19();
+            if (atomLoaded && api19) {
                 ShopModules.registerPage(
                         LotteryMod.MODID,
                         () -> Component.translatable("tab.lottery.shop_gacha"),
                         GachaAddonPage::new,
                         ShopClientCompatImpl::createFallbackScreen
                 );
+                try {
+                    GachaHomeWidget.register();
+                    LotteryMod.LOGGER.info("[Lottery] Registered Module-Shop 2.1.0 HomeWidget ({}).", GachaHomeWidget.WIDGET_ID);
+                } catch (Throwable t) {
+                    LotteryMod.LOGGER.warn("[Lottery] Failed to register optional Module-Shop HomeWidget; continuing with addon page only.", t);
+                }
             } else {
                 ShopModules.register(
                         LotteryMod.MODID,
@@ -59,10 +82,7 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
     }
 
     static Screen createFallbackScreen() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.getConnection() != null) {
-            Network.sendToServer(new Payloads.Request(Payloads.Request.HUB));
-        }
+        requestHubSync();
         return new GachaScreen(GachaClientState.latestHub());
     }
 

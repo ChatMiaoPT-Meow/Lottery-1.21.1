@@ -482,5 +482,22 @@
   "gui.lottery.terminal.wish_anim": "抽卡演出",
   "gui.lottery.michi.status_anim_set": "已将该卡池抽卡演出设为：%s",
   "tab.lottery.shop_gacha": "祈愿卡池",
-  "gui.lottery.shop_ui.tab_hall": "祈愿大厅"
+  "gui.lottery.shop_ui.tab_hall": "祈愿大厅",
+  "gui.lottery.shop_ui.soft_start": "软%s",
+  "gui.lottery.shop_ui.tag_radiance": "明光",
+  "gui.lottery.shop_ui.tag_fate": "定轨",
+  "gui.lottery.shop_ui.tag_up": "UP",
+  "widget.lottery.gacha.name": "祈愿卡池",
+  "widget.lottery.gacha.badge_sync": "待同步",
+  "widget.lottery.gacha.badge_up": "大保底",
+  "widget.lottery.gacha.badge_soft": "软保底",
+  "widget.lottery.gacha.badge_pools": "%s 池",
+  "widget.lottery.gacha.empty_value": "打开祈愿",
+  "widget.lottery.gacha.empty_sub": "点击进入祈愿大厅同步卡池",
+  "widget.lottery.gacha.pity_value": "%s 保底 %s/%s",
+  "widget.lottery.gacha.tip": "当前卡池：%s（共 %s 个开放卡池）",
+  "widget.lottery.gacha.tip_empty": "点击打开祈愿大厅并同步卡池数据",
+  "widget.lottery.gacha.menu_open": "打开祈愿大厅",
+  "widget.lottery.gacha.menu_anim": "切换抽卡动画偏好",
+  "widget.lottery.gacha.menu_refresh": "刷新卡池状态"
 }
