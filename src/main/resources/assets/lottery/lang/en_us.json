@@ -483,5 +483,22 @@
   "gui.lottery.terminal.wish_anim": "WishAnim",
   "gui.lottery.michi.status_anim_set": "Set banner wish animation to: %s",
   "tab.lottery.shop_gacha": "Wish Gacha",
-  "gui.lottery.shop_ui.tab_hall": "Banners"
+  "gui.lottery.shop_ui.tab_hall": "Banners",
+  "gui.lottery.shop_ui.soft_start": "Soft %s",
+  "gui.lottery.shop_ui.tag_radiance": "Radiance",
+  "gui.lottery.shop_ui.tag_fate": "Fate",
+  "gui.lottery.shop_ui.tag_up": "UP",
+  "widget.lottery.gacha.name": "Wish Gacha",
+  "widget.lottery.gacha.badge_sync": "Sync",
+  "widget.lottery.gacha.badge_up": "Guaranteed",
+  "widget.lottery.gacha.badge_soft": "Soft Pity",
+  "widget.lottery.gacha.badge_pools": "%s Pools",
+  "widget.lottery.gacha.empty_value": "Open Wishes",
+  "widget.lottery.gacha.empty_sub": "Click to open banners and sync",
+  "widget.lottery.gacha.pity_value": "%s Pity %s/%s",
+  "widget.lottery.gacha.tip": "Active banner: %s (%s open)",
+  "widget.lottery.gacha.tip_empty": "Click to open Wish Gacha and sync pools",
+  "widget.lottery.gacha.menu_open": "Open Wish Gacha",
+  "widget.lottery.gacha.menu_anim": "Cycle Wish Animation",
+  "widget.lottery.gacha.menu_refresh": "Refresh Banner Status"
 }

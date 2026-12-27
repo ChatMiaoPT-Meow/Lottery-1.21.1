@@ -22,7 +22,7 @@ sourceSets {
 
 // Optional soft-dependency API jar for Module-Shop (compileOnly: never bundled into lottery-*.jar;
 // at runtime, ShopCompat checks ModList.get().isLoaded("module_shop") before touching ShopCompatImpl).
-def shopApiVer = (project.findProperty('module_shop_api_version') ?: '1.9.1').toString()
+def shopApiVer = (project.findProperty('module_shop_api_version') ?: '2.1.0').toString()
 def shopRootProp = project.findProperty('module_shop_root')
 def shopLibsDir = shopRootProp ? new File(file(shopRootProp.toString()), 'build/libs') : file('libs')
 def shopApiJar = (project.findProperty('module_shop_api_jar')
