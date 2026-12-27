@@ -49,8 +49,8 @@
   "buckets": {
     "star5_up": [
       {
-        "id": "minecraft:mace",
-        "customName": "★5 赤月之形·破界重锤 [UP]",
+        "id": "minecraft:netherite_hoe",
+        "customName": "★5 赤月之形·破界镰刃 [UP]",
         "glint": true,
         "weight": 50,
         "min": 1,

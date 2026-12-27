@@ -1,19 +1,19 @@
 package com.chatmiao.lottery;
 
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.common.ForgeConfigSpec;
 
 /** Server-side config (world/serverconfig/lottery-server.toml). */
 public final class LotteryConfig {
-    public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.IntValue OP_LEVEL;
-    public static final ModConfigSpec.IntValue MAX_GENERATE;
-    public static final ModConfigSpec.IntValue NUMBER_RANGE;
-    public static final ModConfigSpec.IntValue USE_DISTANCE;
-    public static final ModConfigSpec.BooleanValue SHOP_MAIL_FALLBACK;
-    public static final ModConfigSpec.IntValue DEFAULT_VOUCHER_PRICE;
+    public static final ForgeConfigSpec SPEC;
+    public static final ForgeConfigSpec.IntValue OP_LEVEL;
+    public static final ForgeConfigSpec.IntValue MAX_GENERATE;
+    public static final ForgeConfigSpec.IntValue NUMBER_RANGE;
+    public static final ForgeConfigSpec.IntValue USE_DISTANCE;
+    public static final ForgeConfigSpec.BooleanValue SHOP_MAIL_FALLBACK;
+    public static final ForgeConfigSpec.IntValue DEFAULT_VOUCHER_PRICE;
 
     static {
-        ModConfigSpec.Builder b = new ModConfigSpec.Builder();
+        ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
         OP_LEVEL = b.comment("Permission level needed to use the Lottery Terminal and to place/break the Scratch Table and Lottery Station.")
                 .defineInRange("opPermissionLevel", 2, 0, 4);
         MAX_GENERATE = b.comment("Max tickets the terminal can generate in one click.")

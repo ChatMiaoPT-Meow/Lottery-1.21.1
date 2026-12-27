@@ -1,6 +1,5 @@
 package com.chatmiao.lottery.client.shop;
 
-import cn.autoforged.module_shop.api.ApiVersion;
 import cn.autoforged.module_shop.api.client.ShopModules;
 import cn.autoforged.module_shop.api.client.ShopTheme;
 import cn.autoforged.module_shop.client.ui.render.Draw;
@@ -8,6 +7,7 @@ import cn.autoforged.module_shop.client.ui.render.SkiaFrame;
 import com.chatmiao.lottery.LotteryMod;
 import com.chatmiao.lottery.client.GachaClientState;
 import com.chatmiao.lottery.client.GachaScreen;
+import com.chatmiao.lottery.network.Network;
 import com.chatmiao.lottery.network.Payloads;
 import io.github.humbleui.skija.Canvas;
 import net.minecraft.client.Minecraft;
@@ -15,10 +15,9 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 
 import java.lang.ref.WeakReference;
 
@@ -26,8 +25,8 @@ import java.lang.ref.WeakReference;
  * Concrete {@code Module-Shop} + {@code AtomLib} client UI & Skija vector adapter.
  * <p>
  * Loaded reflectively by {@link ShopClientCompat} <b>only</b> when {@code module_shop} is installed.
- * On Module-Shop 2.1.0+ ({@code API 1.9+}) with {@code atomlib}, registers the Liquid Glass {@link GachaAddonPage}
- * and the optional {@link GachaHomeWidget}; otherwise registers the automatic standalone {@link GachaScreen} fallback.
+ * Registers {@link GachaAddonPage} into {@link ShopModules#registerPage} with {@link GachaScreen} as the automatic
+ * vanilla fallback when {@code atomlib} is absent.
  */
 final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
     private static WeakReference<Screen> activeHostRef = new WeakReference<>(null);
@@ -38,39 +37,17 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
         activeHostRef = new WeakReference<>(screen);
     }
 
-    static void requestHubSync() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.getConnection() != null && mc.getConnection().hasChannel(Payloads.Request.TYPE)) {
-            PacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.HUB));
-        }
-    }
-
-    private static boolean hasApi19() {
-        try {
-            return ApiVersion.atLeast(1, 9);
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
     @Override
     public void registerAddonPage(IEventBus modBus) {
         modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(() -> {
             boolean atomLoaded = ModList.get() != null && ModList.get().isLoaded(ShopClientCompat.ATOMLIB_MOD_ID);
-            boolean api19 = hasApi19();
-            if (atomLoaded && api19) {
+            if (atomLoaded) {
                 ShopModules.registerPage(
                         LotteryMod.MODID,
                         () -> Component.translatable("tab.lottery.shop_gacha"),
                         GachaAddonPage::new,
                         ShopClientCompatImpl::createFallbackScreen
                 );
-                try {
-                    GachaHomeWidget.register();
-                    LotteryMod.LOGGER.info("[Lottery] Registered Module-Shop 2.1.0 HomeWidget ({}).", GachaHomeWidget.WIDGET_ID);
-                } catch (Throwable t) {
-                    LotteryMod.LOGGER.warn("[Lottery] Failed to register optional Module-Shop HomeWidget; continuing with addon page only.", t);
-                }
             } else {
                 ShopModules.register(
                         LotteryMod.MODID,
@@ -82,7 +59,10 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
     }
 
     static Screen createFallbackScreen() {
-        requestHubSync();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() != null) {
+            Network.sendToServer(new Payloads.Request(Payloads.Request.HUB));
+        }
         return new GachaScreen(GachaClientState.latestHub());
     }
 

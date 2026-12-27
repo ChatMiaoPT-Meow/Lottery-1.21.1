@@ -15,7 +15,7 @@ import io.github.humbleui.skija.Canvas;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.chatmiao.lottery.network.Network;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -77,7 +77,7 @@ public class RedeemScreen extends UiScreen {
         state = State.WAITING;
         List<String> ids = new ArrayList<>();
         for (Payloads.RedeemEntry e : request.entries()) ids.add(e.winId());
-        PacketDistributor.sendToServer(new Payloads.Redeem(request.pos(), ids));
+        Network.sendToServer(new Payloads.Redeem(request.pos(), ids));
         minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.CHEST_OPEN, 1.2F, 0.6F));
     }
 

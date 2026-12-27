@@ -1,7 +1,7 @@
 package com.chatmiao.lottery.data;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 /**
  * A kind of gacha voucher (卡券), e.g. 普通券 / 限定券. Vouchers are plain stackable items carrying this id;
@@ -42,7 +42,7 @@ public final class VoucherType {
         color &= 0xFFFFFF;
     }
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeVarInt(id);
         buf.writeUtf(name, 128);
         buf.writeInt(color);
@@ -51,7 +51,7 @@ public final class VoucherType {
         buf.writeVarLong(spent);
     }
 
-    public static VoucherType read(RegistryFriendlyByteBuf buf) {
+    public static VoucherType read(FriendlyByteBuf buf) {
         VoucherType v = new VoucherType();
         v.id = buf.readVarInt();
         v.name = buf.readUtf(128);

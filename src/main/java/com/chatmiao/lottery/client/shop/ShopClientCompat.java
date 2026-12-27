@@ -3,8 +3,8 @@ package com.chatmiao.lottery.client.shop;
 import com.chatmiao.lottery.LotteryMod;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModList;
 
 /**
  * Client-side isolated soft-dependency bridge to {@code Module-Shop} ({@code module_shop}) and {@code AtomLib} ({@code atomlib}).

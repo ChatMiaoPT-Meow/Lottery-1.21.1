@@ -5,7 +5,8 @@ import com.chatmiao.lottery.data.MichiConfig;
 import com.chatmiao.lottery.data.TicketType;
 import com.chatmiao.lottery.data.WishAnimStyle;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -207,7 +208,7 @@ public final class MichiPresets {
                 add(cfg, MichiConfig.B_5_STD, named(Items.TOTEM_OF_UNDYING, "★5 晨曦守护之证", ChatFormatting.GOLD, false), 20, 1, 1);
                 add(cfg, MichiConfig.B_5_STD, named(Items.ELYTRA, "★5 蒲公英流风之翼", ChatFormatting.GOLD, false), 20, 1, 1);
                 add(cfg, MichiConfig.B_5_STD, named(Items.ENCHANTED_GOLDEN_APPLE, "★5 七天神赐金果", ChatFormatting.GOLD, true), 20, 2, 2);
-                add(cfg, MichiConfig.B_5_STD, named(Items.HEAVY_CORE, "★5 刻晴雷楔重核", ChatFormatting.GOLD, true), 20, 1, 1);
+                add(cfg, MichiConfig.B_5_STD, named(Items.LODESTONE, "★5 刻晴雷楔重核", ChatFormatting.GOLD, true), 20, 1, 1);
                 add(cfg, MichiConfig.B_5_STD, named(Items.HEART_OF_THE_SEA, "★5 莫娜星海真珠", ChatFormatting.GOLD, true), 20, 1, 1);
 
                 add(cfg, MichiConfig.B_4_UP, named(Items.NETHERITE_INGOT, "★4 玄岩精炼合金 [UP]", ChatFormatting.LIGHT_PURPLE, false), 10, 1, 2);
@@ -223,7 +224,7 @@ public final class MichiPresets {
             }
             case WEAPON_EPITOME -> {
                 cfg.name = "神铸赋形·双神兵池";
-                add(cfg, MichiConfig.B_5_UP, named(Items.MACE, "★5 赤月之形·破界重锤 [UP]", ChatFormatting.GOLD, true), 50, 1, 1);
+                add(cfg, MichiConfig.B_5_UP, named(Items.NETHERITE_HOE, "★5 赤月之形·破界镰刃 [UP]", ChatFormatting.GOLD, true), 50, 1, 1);
                 add(cfg, MichiConfig.B_5_UP, named(Items.TRIDENT, "★5 雾切之回光·雷鸣戟 [UP]", ChatFormatting.GOLD, true), 50, 1, 1);
 
                 add(cfg, MichiConfig.B_5_STD, named(Items.NETHERITE_SWORD, "★5 风鹰圣剑", ChatFormatting.GOLD, true), 25, 1, 1);
@@ -296,8 +297,13 @@ public final class MichiPresets {
 
     private static ItemStack named(Item item, String displayName, ChatFormatting color, boolean glint) {
         ItemStack stack = new ItemStack(item);
-        stack.set(DataComponents.CUSTOM_NAME, Component.literal(displayName).withStyle(s -> s.withColor(color).withItalic(false)));
-        if (glint) stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+        stack.setHoverName(Component.literal(displayName).withStyle(s -> s.withColor(color).withItalic(false)));
+        if (glint) {
+            ListTag ench = new ListTag();
+            ench.add(new CompoundTag());
+            stack.getOrCreateTag().put("Enchantments", ench);
+            stack.hideTooltipPart(ItemStack.TooltipPart.ENCHANTMENTS);
+        }
         return stack;
     }
 

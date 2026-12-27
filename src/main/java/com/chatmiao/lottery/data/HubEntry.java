@@ -2,7 +2,7 @@ package com.chatmiao.lottery.data;
 
 import com.chatmiao.lottery.compat.ShopCompat;
 import com.chatmiao.lottery.logic.PityEngine;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -98,7 +98,7 @@ public final class HubEntry {
         return (long) missing * resolvedUnitPrice;
     }
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeVarInt(typeId);
         buf.writeUtf(name, 256);
         buf.writeVarInt(style);
@@ -133,7 +133,7 @@ public final class HubEntry {
         for (double v : cr) buf.writeDouble(v);
         pityState.write(buf);
         buf.writeVarInt(fateTargets.size());
-        for (ItemStack st : fateTargets) ItemStack.STREAM_CODEC.encode(buf, st);
+        for (ItemStack st : fateTargets) buf.writeItem(st);
 
         buf.writeVarInt(pools.size());
         for (OddsPool p : pools) {
@@ -144,7 +144,7 @@ public final class HubEntry {
         }
         buf.writeVarInt(items.size());
         for (OddsItem it : items) {
-            ItemStack.STREAM_CODEC.encode(buf, it.item());
+            buf.writeItem(it.item());
             buf.writeVarInt(it.tier());
             buf.writeDouble(it.chance());
             buf.writeVarInt(it.min());
@@ -153,7 +153,7 @@ public final class HubEntry {
         }
     }
 
-    public static HubEntry read(RegistryFriendlyByteBuf buf) {
+    public static HubEntry read(FriendlyByteBuf buf) {
         HubEntry e = new HubEntry();
         e.typeId = buf.readVarInt();
         e.name = buf.readUtf(256);
@@ -189,7 +189,7 @@ public final class HubEntry {
         for (int i = 0; i < ncr; i++) e.consolidatedRates[i] = buf.readDouble();
         e.pityState = PityState.read(buf);
         int nft = Math.min(buf.readVarInt(), 64);
-        for (int i = 0; i < nft; i++) e.fateTargets.add(ItemStack.STREAM_CODEC.decode(buf));
+        for (int i = 0; i < nft; i++) e.fateTargets.add(buf.readItem());
 
         int np = Math.min(buf.readVarInt(), TicketType.MAX_POOLS * 4);
         for (int i = 0; i < np; i++) {
@@ -197,7 +197,7 @@ public final class HubEntry {
         }
         int ni = Math.min(buf.readVarInt(), TicketType.MAX_POOLS * TicketType.MAX_ITEMS);
         for (int i = 0; i < ni; i++) {
-            e.items.add(new OddsItem(ItemStack.STREAM_CODEC.decode(buf), buf.readVarInt(), buf.readDouble(),
+            e.items.add(new OddsItem(buf.readItem(), buf.readVarInt(), buf.readDouble(),
                     buf.readVarInt(), buf.readVarInt(), buf.readBoolean()));
         }
         return e;

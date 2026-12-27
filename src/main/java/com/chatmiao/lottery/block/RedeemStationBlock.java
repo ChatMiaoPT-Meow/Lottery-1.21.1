@@ -1,7 +1,6 @@
 package com.chatmiao.lottery.block;
 
 import com.chatmiao.lottery.LotteryConfig;
-import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.LivingEntity;
@@ -31,7 +30,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * player who placed it. Stateless: everything it checks lives in the server ledger.
  */
 public class RedeemStationBlock extends HorizontalDirectionalBlock {
-    public static final MapCodec<RedeemStationBlock> CODEC = simpleCodec(RedeemStationBlock::new);
     public static final EnumProperty<DoubleBlockHalf> HALF = BlockStateProperties.DOUBLE_BLOCK_HALF;
 
     // the body fills the back half of the block, seen from its front (= FACING)
@@ -46,17 +44,12 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
-        return CODEC;
-    }
-
-    @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, HALF);
     }
 
     @Override
-    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return switch (state.getValue(FACING)) {
             case SOUTH -> SOUTH;
             case WEST -> WEST;
@@ -84,7 +77,7 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         if (state.getValue(HALF) == DoubleBlockHalf.LOWER) return true;
         BlockState below = level.getBlockState(pos.below());
         return below.is(this) && below.getValue(HALF) == DoubleBlockHalf.LOWER;
@@ -92,8 +85,8 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
 
     /** When one half disappears the other one goes too (without a second drop). */
     @Override
-    protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor, LevelAccessor level,
-                                     BlockPos pos, BlockPos neighborPos) {
+    public BlockState updateShape(BlockState state, Direction direction, BlockState neighbor, LevelAccessor level,
+                                  BlockPos pos, BlockPos neighborPos) {
         DoubleBlockHalf half = state.getValue(HALF);
         if (direction.getAxis() == Direction.Axis.Y && (half == DoubleBlockHalf.LOWER) == (direction == Direction.UP)) {
             boolean partner = neighbor.is(this) && neighbor.getValue(HALF) != half;
@@ -104,7 +97,7 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
 
     /** Breaking the upper half in creative must not leave a drop from the lower half. */
     @Override
-    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+    public void playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         if (!level.isClientSide && player.isCreative() && state.getValue(HALF) == DoubleBlockHalf.UPPER) {
             BlockPos below = pos.below();
             BlockState lower = level.getBlockState(below);
@@ -113,21 +106,21 @@ public class RedeemStationBlock extends HorizontalDirectionalBlock {
                 level.levelEvent(player, 2001, below, Block.getId(lower));
             }
         }
-        return super.playerWillDestroy(level, pos, state, player);
+        super.playerWillDestroy(level, pos, state, player);
     }
 
     @Override
-    protected BlockState rotate(BlockState state, Rotation rotation) {
+    public BlockState rotate(BlockState state, Rotation rotation) {
         return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    protected BlockState mirror(BlockState state, Mirror mirror) {
+    public BlockState mirror(BlockState state, Mirror mirror) {
         return state.rotate(mirror.getRotation(state.getValue(FACING)));
     }
 
     @Override
-    protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
+    public float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
         if (!player.hasPermissions(LotteryConfig.opLevel())) return 0.0F;
         return super.getDestroyProgress(state, player, level, pos);
     }

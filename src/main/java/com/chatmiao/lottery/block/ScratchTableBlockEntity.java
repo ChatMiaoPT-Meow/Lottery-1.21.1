@@ -5,7 +5,6 @@ import com.chatmiao.lottery.item.ScratchTicketItem;
 import com.chatmiao.lottery.logic.ScratchRound;
 import com.chatmiao.lottery.logic.ScratchService;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.Containers;
 import net.minecraft.world.level.Level;
@@ -70,24 +69,24 @@ public class ScratchTableBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
+    protected void saveAdditional(CompoundTag tag) {
+        super.saveAdditional(tag);
         if (owner != null) tag.putUUID("owner", owner);
         tag.putString("ownerName", ownerName);
         tag.putInt("typeId", typeId);
         tag.putInt("stock", stock);
         tag.putInt("nextRoundId", nextRoundId);
-        if (round != null) tag.put("round", round.save(registries));
+        if (round != null) tag.put("round", round.save());
     }
 
     @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
+    public void load(CompoundTag tag) {
+        super.load(tag);
         owner = tag.hasUUID("owner") ? tag.getUUID("owner") : null;
         ownerName = tag.getString("ownerName");
         typeId = tag.getInt("typeId");
         stock = tag.getInt("stock");
         nextRoundId = Math.max(1, tag.getInt("nextRoundId"));
-        round = tag.contains("round") ? ScratchRound.load(tag.getCompound("round"), registries) : null;
+        round = tag.contains("round") ? ScratchRound.load(tag.getCompound("round")) : null;
     }
 }

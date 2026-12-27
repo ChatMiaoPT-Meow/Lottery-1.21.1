@@ -12,7 +12,7 @@ import com.chatmiao.lottery.client.ui.UiWidgets;
 import com.chatmiao.lottery.network.Payloads;
 import io.github.humbleui.skija.Canvas;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.chatmiao.lottery.network.Network;
 
 /**
  * 彩票终端 start menu (OP only, AtomLib UI).
@@ -66,7 +66,7 @@ public class TerminalMenuScreen extends UiScreen {
             boolean featured = i == 0;
             int accent = featured ? MICHI : UiTheme.ACCENT;
             final int idx = i;
-            float h = UiWidgets.row(f, "entry" + i, r, featured, accent, () -> PacketDistributor.sendToServer(new Payloads.Request(REQUESTS[idx])));
+            float h = UiWidgets.row(f, "entry" + i, r, featured, accent, () -> Network.sendToServer(new Payloads.Request(REQUESTS[idx])));
             int tint = UiTheme.alpha(0xFFFFFFFF, e);
             float x = r.x() + 12.0F;
             UiText.left(c, featured ? "*" : String.valueOf(i), true, UiTheme.FS_BODY, UiTheme.alpha(accent, e), x, r.y() + 12.0F, 10.0F);

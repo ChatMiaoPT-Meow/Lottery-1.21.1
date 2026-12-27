@@ -8,18 +8,18 @@ import com.chatmiao.lottery.item.ScratchTicketItem;
 import com.chatmiao.lottery.item.VoucherItem;
 import com.chatmiao.lottery.item.WinTicketData;
 import com.chatmiao.lottery.item.WinningTicketItem;
+import com.chatmiao.lottery.network.Network;
 import com.chatmiao.lottery.network.Payloads;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RegisterColorHandlersEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
 public final class ClientEvents {
@@ -27,7 +27,7 @@ public final class ClientEvents {
     public static final KeyMapping OPEN_HUB = new KeyMapping("key.lottery.open_hub", InputConstants.Type.KEYSYM,
             GLFW.GLFW_KEY_K, "key.categories.lottery");
 
-    @EventBusSubscriber(modid = LotteryMod.MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+    @Mod.EventBusSubscriber(modid = LotteryMod.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class ModBus {
         @SubscribeEvent
         public static void itemColors(RegisterColorHandlersEvent.Item event) {
@@ -48,7 +48,7 @@ public final class ClientEvents {
         }
     }
 
-    @EventBusSubscriber(modid = LotteryMod.MODID, value = Dist.CLIENT)
+    @Mod.EventBusSubscriber(modid = LotteryMod.MODID, value = Dist.CLIENT)
     public static final class GameBus {
         @SubscribeEvent
         public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
@@ -58,12 +58,12 @@ public final class ClientEvents {
         }
 
         @SubscribeEvent
-        public static void onTick(ClientTickEvent.Post event) {
+        public static void onTick(TickEvent.ClientTickEvent event) {
+            if (event.phase != TickEvent.Phase.END) return;
             Minecraft mc = Minecraft.getInstance();
             while (OPEN_HUB.consumeClick()) {
-                if (mc.player != null && mc.screen == null && mc.getConnection() != null
-                        && mc.getConnection().hasChannel(Payloads.Request.TYPE)) {
-                    PacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.HUB));
+                if (mc.player != null && mc.screen == null && mc.getConnection() != null) {
+                    Network.sendToServer(new Payloads.Request(Payloads.Request.HUB));
                 }
             }
         }

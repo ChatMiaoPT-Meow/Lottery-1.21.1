@@ -5,11 +5,12 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.TagParser;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -420,7 +421,7 @@ public final class MichiConfig {
 
     // ---------------- Network Codec ----------------
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeVarInt(typeId);
         buf.writeUtf(name, 256);
         buf.writeBoolean(enabled);
@@ -456,9 +457,9 @@ public final class MichiConfig {
         buf.writeVarInt(maxFatePoints);
         buf.writeVarInt(maxPullsPerPlayer);
         buf.writeBoolean(byproductEnabled);
-        ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, stardustItem);
+        buf.writeItem(stardustItem);
         buf.writeVarInt(stardustCount);
-        ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, starglitterItem);
+        buf.writeItem(starglitterItem);
         buf.writeVarInt(starglitterTier3Count);
         buf.writeVarInt(starglitterTier4Count);
         for (int b = 0; b < BUCKET_COUNT; b++) {
@@ -466,7 +467,7 @@ public final class MichiConfig {
         }
     }
 
-    public static MichiConfig read(RegistryFriendlyByteBuf buf) {
+    public static MichiConfig read(FriendlyByteBuf buf) {
         MichiConfig c = new MichiConfig();
         c.typeId = buf.readVarInt();
         c.name = buf.readUtf(256);
@@ -503,9 +504,9 @@ public final class MichiConfig {
         c.maxFatePoints = buf.readVarInt();
         c.maxPullsPerPlayer = buf.readVarInt();
         c.byproductEnabled = buf.readBoolean();
-        c.stardustItem = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
+        c.stardustItem = buf.readItem();
         c.stardustCount = buf.readVarInt();
-        c.starglitterItem = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
+        c.starglitterItem = buf.readItem();
         c.starglitterTier3Count = buf.readVarInt();
         c.starglitterTier4Count = buf.readVarInt();
         for (int b = 0; b < BUCKET_COUNT; b++) {
@@ -517,7 +518,7 @@ public final class MichiConfig {
 
     // ---------------- JSON Export / Import (<world>/lottery/templates/*.json) ----------------
 
-    public JsonObject toJson(HolderLookup.Provider provider) {
+    public JsonObject toJson() {
         sanitize();
         JsonObject root = new JsonObject();
         root.addProperty("schema", "lottery_michi_template_v1");
@@ -563,9 +564,9 @@ public final class MichiConfig {
 
         JsonObject bp = new JsonObject();
         bp.addProperty("enabled", byproductEnabled);
-        bp.add("stardustItem", stackToJson(stardustItem, provider));
+        bp.add("stardustItem", stackToJson(stardustItem));
         bp.addProperty("stardustCount", stardustCount);
-        bp.add("starglitterItem", stackToJson(starglitterItem, provider));
+        bp.add("starglitterItem", stackToJson(starglitterItem));
         bp.addProperty("starglitterTier3Count", starglitterTier3Count);
         bp.addProperty("starglitterTier4Count", starglitterTier4Count);
         root.add("byproducts", bp);
@@ -575,7 +576,7 @@ public final class MichiConfig {
         for (int b = 0; b < BUCKET_COUNT; b++) {
             JsonArray arr = new JsonArray();
             for (TicketType.PoolItem it : buckets[b]) {
-                JsonObject row = stackToJson(it.item, provider);
+                JsonObject row = stackToJson(it.item);
                 row.addProperty("weight", it.weight);
                 row.addProperty("min", it.min);
                 row.addProperty("max", it.max);
@@ -587,7 +588,7 @@ public final class MichiConfig {
         return root;
     }
 
-    public static MichiConfig fromJson(JsonObject root, HolderLookup.Provider provider) {
+    public static MichiConfig fromJson(JsonObject root) {
         MichiConfig c = new MichiConfig();
         if (root.has("name")) c.name = root.get("name").getAsString();
         if (root.has("wishAnim")) c.wishAnim = WishAnimStyle.bySlug(root.get("wishAnim").getAsString()).id;
@@ -638,11 +639,11 @@ public final class MichiConfig {
             JsonObject bp = root.getAsJsonObject("byproducts");
             if (bp.has("enabled")) c.byproductEnabled = bp.get("enabled").getAsBoolean();
             if (bp.has("stardustItem") && bp.get("stardustItem").isJsonObject()) {
-                c.stardustItem = stackFromJson(bp.getAsJsonObject("stardustItem"), provider);
+                c.stardustItem = stackFromJson(bp.getAsJsonObject("stardustItem"));
             }
             if (bp.has("stardustCount")) c.stardustCount = bp.get("stardustCount").getAsInt();
             if (bp.has("starglitterItem") && bp.get("starglitterItem").isJsonObject()) {
-                c.starglitterItem = stackFromJson(bp.getAsJsonObject("starglitterItem"), provider);
+                c.starglitterItem = stackFromJson(bp.getAsJsonObject("starglitterItem"));
             }
             if (bp.has("starglitterTier3Count")) c.starglitterTier3Count = bp.get("starglitterTier3Count").getAsInt();
             if (bp.has("starglitterTier4Count")) c.starglitterTier4Count = bp.get("starglitterTier4Count").getAsInt();
@@ -655,7 +656,7 @@ public final class MichiConfig {
                 for (JsonElement el : pools.getAsJsonArray(keys[b])) {
                     if (!el.isJsonObject()) continue;
                     JsonObject obj = el.getAsJsonObject();
-                    ItemStack st = stackFromJson(obj, provider);
+                    ItemStack st = stackFromJson(obj);
                     if (st.isEmpty()) continue;
                     TicketType.PoolItem pi = new TicketType.PoolItem();
                     pi.item = st;
@@ -670,27 +671,25 @@ public final class MichiConfig {
         return c;
     }
 
-    private static JsonObject stackToJson(ItemStack stack, HolderLookup.Provider provider) {
+    private static JsonObject stackToJson(ItemStack stack) {
         JsonObject o = new JsonObject();
         if (stack.isEmpty()) {
             o.addProperty("id", "minecraft:air");
             return o;
         }
         o.addProperty("id", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
-        if (provider != null) {
-            CompoundTag saved = (CompoundTag) stack.copyWithCount(1).save(provider);
-            if (saved.contains("components")) {
-                o.addProperty("snbt", saved.toString());
-            }
+        CompoundTag saved = stack.copyWithCount(1).save(new CompoundTag());
+        if (saved.contains("tag")) {
+            o.addProperty("snbt", saved.toString());
         }
         return o;
     }
 
-    private static ItemStack stackFromJson(JsonObject obj, HolderLookup.Provider provider) {
-        if (provider != null && obj.has("snbt")) {
+    private static ItemStack stackFromJson(JsonObject obj) {
+        if (obj.has("snbt")) {
             try {
                 CompoundTag tag = TagParser.parseTag(obj.get("snbt").getAsString());
-                ItemStack parsed = ItemStack.parseOptional(provider, tag);
+                ItemStack parsed = ItemStack.of(tag);
                 if (!parsed.isEmpty()) return parsed.copyWithCount(1);
             } catch (CommandSyntaxException ignored) {}
         }
@@ -701,11 +700,13 @@ public final class MichiConfig {
         if (item == Items.AIR) return ItemStack.EMPTY;
         ItemStack stack = new ItemStack(item);
         if (obj.has("customName")) {
-            stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
-                    net.minecraft.network.chat.Component.literal(obj.get("customName").getAsString()));
+            stack.setHoverName(Component.literal(obj.get("customName").getAsString()));
         }
         if (obj.has("glint") && obj.get("glint").getAsBoolean()) {
-            stack.set(net.minecraft.core.component.DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+            ListTag ench = new ListTag();
+            ench.add(new CompoundTag());
+            stack.getOrCreateTag().put("Enchantments", ench);
+            stack.hideTooltipPart(ItemStack.TooltipPart.ENCHANTMENTS);
         }
         return stack;
     }

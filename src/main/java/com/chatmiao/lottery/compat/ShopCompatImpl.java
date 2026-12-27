@@ -15,7 +15,7 @@ import java.util.UUID;
  * Concrete {@code Module-Shop} API adapter.
  * <p>
  * Loaded reflectively by {@link ShopCompat} <b>only</b> when {@code ModList.get().isLoaded("module_shop")} is true.
- * Uses solely the public {@code cn.autoforged.module_shop.api.*} contract from {@code module_shop-2.1.0-api.jar}.
+ * Uses solely the public {@code cn.autoforged.module_shop.api.*} contract from {@code module_shop-1.1.0-api.jar}.
  */
 final class ShopCompatImpl implements ShopCompat.Backend {
 

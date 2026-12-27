@@ -28,7 +28,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.chatmiao.lottery.network.Network;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -635,7 +635,7 @@ public class RewardConfiguratorScreen extends UiScreen {
 
     private void selectBannerType(int typeId) {
         if (typeId == edit.typeId && !dirty) return;
-        guardDirty(() -> PacketDistributor.sendToServer(new Payloads.OpenMichiForType(typeId)));
+        guardDirty(() -> Network.sendToServer(new Payloads.OpenMichiForType(typeId)));
     }
 
     private void createNewBanner() {
@@ -700,7 +700,7 @@ public class RewardConfiguratorScreen extends UiScreen {
     private void spawnAll5Presets() {
         ring.blurAll();
         confirm.open(confirmSpawnAllTitle, confirmSpawnAllBody, confirmSpawnOk, cancelText, false, () -> {
-            PacketDistributor.sendToServer(new Payloads.SpawnMichiPreset(presetIdx, true));
+            Network.sendToServer(new Payloads.SpawnMichiPreset(presetIdx, true));
             toast.info(clean(t("message.lottery.michi.spawned_all")));
         });
     }
@@ -721,14 +721,14 @@ public class RewardConfiguratorScreen extends UiScreen {
     private void doImportJson(String name) {
         ring.blurAll();
         awaitingImportAck = true;
-        PacketDistributor.sendToServer(new Payloads.TemplateAction(false, name, edit.copy()));
+        Network.sendToServer(new Payloads.TemplateAction(false, name, edit.copy()));
         toast.info(clean(t("gui.lottery.michi.status_importing", UiText.sanitize(name))));
     }
 
     private void exportJson() {
         ring.blurAll();
         MichiConfig out = edit.copy();
-        PacketDistributor.sendToServer(new Payloads.TemplateAction(true, out.name, out));
+        Network.sendToServer(new Payloads.TemplateAction(true, out.name, out));
         toast.ok(clean(t("gui.lottery.michi.status_exporting", UiText.sanitize(out.name))));
     }
 
@@ -872,7 +872,7 @@ public class RewardConfiguratorScreen extends UiScreen {
             return;
         }
         awaitingSaveAck = true;
-        PacketDistributor.sendToServer(new Payloads.SaveMichiConfig(out, giveVouchers));
+        Network.sendToServer(new Payloads.SaveMichiConfig(out, giveVouchers));
         dirty = false;
         toast.info(savingText);
         rebuildView();
@@ -1540,9 +1540,9 @@ public class RewardConfiguratorScreen extends UiScreen {
         UiRect leftBtns = bar.left(leftCol.w());
         UiRect[] nav = leftBtns.cols(2, 4.0F);
         UiWidgets.button(f, "michi.back", nav[0], backText, Kind.GHOST, true,
-                () -> guardDirty(() -> PacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.MENU))));
+                () -> guardDirty(() -> Network.sendToServer(new Payloads.Request(Payloads.Request.MENU))));
         UiWidgets.button(f, "michi.hub", nav[1], gotoHubText, Kind.SECONDARY, true,
-                () -> guardDirty(() -> PacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.HUB))));
+                () -> guardDirty(() -> Network.sendToServer(new Payloads.Request(Payloads.Request.HUB))));
 
         float saveW = 76.0F;
         float saveTestW = 98.0F;

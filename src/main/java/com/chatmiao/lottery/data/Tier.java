@@ -21,7 +21,8 @@ public final class Tier {
     }
 
     public static Component name(int tier) {
-        return Component.translatable(tier < 0 ? "tier.lottery.none" : "tier.lottery." + clamp(tier)).withColor(color(tier));
+        return Component.translatable(tier < 0 ? "tier.lottery.none" : "tier.lottery." + clamp(tier))
+                .withStyle(s -> s.withColor(color(tier)));
     }
 
     private Tier() {}

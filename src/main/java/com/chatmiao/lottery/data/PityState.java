@@ -1,7 +1,7 @@
 package com.chatmiao.lottery.data;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.Arrays;
 
@@ -75,7 +75,7 @@ public final class PityState {
         totalPulls = Math.max(0, totalPulls);
     }
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         for (int c : counts) buf.writeVarInt(c);
         for (boolean p : upPending) buf.writeBoolean(p);
         buf.writeVarInt(radianceStreak);
@@ -84,7 +84,7 @@ public final class PityState {
         buf.writeVarInt(totalPulls);
     }
 
-    public static PityState read(RegistryFriendlyByteBuf buf) {
+    public static PityState read(FriendlyByteBuf buf) {
         PityState s = new PityState();
         for (int i = 0; i < s.counts.length; i++) s.counts[i] = buf.readVarInt();
         for (int i = 0; i < s.upPending.length; i++) s.upPending[i] = buf.readBoolean();

@@ -1,11 +1,10 @@
 package com.chatmiao.lottery.data;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -395,7 +394,7 @@ public final class TicketType {
 
     // ---------------- network ----------------
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeVarInt(id);
         buf.writeUtf(name, 256);
         buf.writeVarInt(emptyWeight);
@@ -428,7 +427,7 @@ public final class TicketType {
         writeHub(buf);
     }
 
-    public static TicketType read(RegistryFriendlyByteBuf buf) {
+    public static TicketType read(FriendlyByteBuf buf) {
         TicketType t = new TicketType();
         t.id = buf.readVarInt();
         t.name = buf.readUtf(256);
@@ -465,7 +464,7 @@ public final class TicketType {
         return t;
     }
 
-    private void writeMichi(RegistryFriendlyByteBuf buf) {
+    private void writeMichi(FriendlyByteBuf buf) {
         buf.writeVarInt(tracks.size());
         for (PityTrack tr : tracks) tr.write(buf);
         buf.writeBoolean(michiMode);
@@ -475,9 +474,9 @@ public final class TicketType {
         buf.writeVarInt(maxFatePoints);
         buf.writeVarInt(maxPullsPerPlayer);
         buf.writeBoolean(byproductEnabled);
-        ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, stardustItem);
+        buf.writeItem(stardustItem);
         buf.writeVarInt(stardustCount);
-        ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, starglitterItem);
+        buf.writeItem(starglitterItem);
         buf.writeVarInt(starglitterTier3Count);
         buf.writeVarInt(starglitterTier4Count);
         double[] cr = consolidatedRates == null ? new double[0] : consolidatedRates;
@@ -485,7 +484,7 @@ public final class TicketType {
         for (double v : cr) buf.writeDouble(v);
     }
 
-    private void readMichi(RegistryFriendlyByteBuf buf) {
+    private void readMichi(FriendlyByteBuf buf) {
         int tn = Math.min(buf.readVarInt(), PityTrack.MAX_TRACKS * 2);
         tracks.clear();
         for (int i = 0; i < tn; i++) tracks.add(PityTrack.read(buf));
@@ -496,9 +495,9 @@ public final class TicketType {
         maxFatePoints = buf.readVarInt();
         maxPullsPerPlayer = buf.readVarInt();
         byproductEnabled = buf.readBoolean();
-        stardustItem = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
+        stardustItem = buf.readItem();
         stardustCount = buf.readVarInt();
-        starglitterItem = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
+        starglitterItem = buf.readItem();
         starglitterTier3Count = buf.readVarInt();
         starglitterTier4Count = buf.readVarInt();
         int cn = Math.min(buf.readVarInt(), PityTrack.MAX_TRACKS * 2);
@@ -508,7 +507,7 @@ public final class TicketType {
 
     // ---------------- NBT ----------------
 
-    public CompoundTag save(HolderLookup.Provider provider) {
+    public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putInt("id", id);
         tag.putString("name", name);
@@ -527,7 +526,7 @@ public final class TicketType {
                 pt.putInt("pool", p.poolId);
             } else {
                 pt.putString("name", p.name);
-                pt.put("items", saveItems(p.items, provider));
+                pt.put("items", saveItems(p.items));
             }
             poolList.add(pt);
         }
@@ -560,9 +559,9 @@ public final class TicketType {
         if (maxPullsPerPlayer > 0) st.putInt("maxPulls", maxPullsPerPlayer);
         if (byproductEnabled) {
             st.putBoolean("byproduct", true);
-            if (!stardustItem.isEmpty()) st.put("stardustItem", stardustItem.copyWithCount(1).save(provider));
+            if (!stardustItem.isEmpty()) st.put("stardustItem", stardustItem.copyWithCount(1).save(new CompoundTag()));
             st.putInt("stardustCount", stardustCount);
-            if (!starglitterItem.isEmpty()) st.put("starglitterItem", starglitterItem.copyWithCount(1).save(provider));
+            if (!starglitterItem.isEmpty()) st.put("starglitterItem", starglitterItem.copyWithCount(1).save(new CompoundTag()));
             st.putInt("starglitterT3", starglitterTier3Count);
             st.putInt("starglitterT4", starglitterTier4Count);
         }
@@ -576,7 +575,7 @@ public final class TicketType {
         return tag;
     }
 
-    public static TicketType load(CompoundTag tag, HolderLookup.Provider provider) {
+    public static TicketType load(CompoundTag tag) {
         TicketType t = new TicketType();
         t.id = tag.getInt("id");
         t.name = tag.getString("name");
@@ -593,7 +592,7 @@ public final class TicketType {
             p.weight = pt.getInt("weight");
             p.tier = pt.contains("tier") ? pt.getInt("tier") : p.poolId > 0 ? -1 : 0;
             p.featured = pt.getBoolean("featured");
-            loadItems(pt.getList("items", Tag.TAG_COMPOUND), provider, p.items);
+            loadItems(pt.getList("items", Tag.TAG_COMPOUND), p.items);
             t.pools.add(p);
         }
         if (tag.contains("play", Tag.TAG_COMPOUND)) {
@@ -628,11 +627,11 @@ public final class TicketType {
             t.maxPullsPerPlayer = st.getInt("maxPulls");
             t.byproductEnabled = st.getBoolean("byproduct");
             if (st.contains("stardustItem", Tag.TAG_COMPOUND)) {
-                t.stardustItem = ItemStack.parseOptional(provider, st.getCompound("stardustItem"));
+                t.stardustItem = ItemStack.of(st.getCompound("stardustItem"));
             }
             t.stardustCount = st.contains("stardustCount") ? st.getInt("stardustCount") : 15;
             if (st.contains("starglitterItem", Tag.TAG_COMPOUND)) {
-                t.starglitterItem = ItemStack.parseOptional(provider, st.getCompound("starglitterItem"));
+                t.starglitterItem = ItemStack.of(st.getCompound("starglitterItem"));
             }
             t.starglitterTier3Count = st.contains("starglitterT3") ? st.getInt("starglitterT3") : 2;
             t.starglitterTier4Count = st.contains("starglitterT4") ? st.getInt("starglitterT4") : 10;
@@ -682,7 +681,7 @@ public final class TicketType {
         shopCostMulti = clamp(shopCostMulti, 0, MAX_SHOP_PRICE);
     }
 
-    private void writeHub(RegistryFriendlyByteBuf buf) {
+    private void writeHub(FriendlyByteBuf buf) {
         buf.writeBoolean(inHub);
         buf.writeVarInt(voucherId);
         buf.writeVarInt(costSingle);
@@ -698,7 +697,7 @@ public final class TicketType {
         buf.writeVarInt(shopCostMulti);
     }
 
-    private void readHub(RegistryFriendlyByteBuf buf) {
+    private void readHub(FriendlyByteBuf buf) {
         inHub = buf.readBoolean();
         voucherId = buf.readVarInt();
         costSingle = buf.readVarInt();
@@ -734,21 +733,21 @@ public final class TicketType {
 
     // ---------------- item list helpers (shared with PrizePool) ----------------
 
-    public static void writeItems(RegistryFriendlyByteBuf buf, List<PoolItem> items) {
+    public static void writeItems(FriendlyByteBuf buf, List<PoolItem> items) {
         buf.writeVarInt(items.size());
         for (PoolItem it : items) {
-            ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, it.item);
+            buf.writeItem(it.item);
             buf.writeVarInt(it.weight);
             buf.writeVarInt(it.min);
             buf.writeVarInt(it.max);
         }
     }
 
-    public static void readItems(RegistryFriendlyByteBuf buf, List<PoolItem> out) {
+    public static void readItems(FriendlyByteBuf buf, List<PoolItem> out) {
         int n = Math.min(buf.readVarInt(), MAX_ITEMS * 4);
         for (int j = 0; j < n; j++) {
             PoolItem it = new PoolItem();
-            it.item = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
+            it.item = buf.readItem();
             it.weight = buf.readVarInt();
             it.min = buf.readVarInt();
             it.max = buf.readVarInt();
@@ -756,12 +755,12 @@ public final class TicketType {
         }
     }
 
-    public static ListTag saveItems(List<PoolItem> items, HolderLookup.Provider provider) {
+    public static ListTag saveItems(List<PoolItem> items) {
         ListTag list = new ListTag();
         for (PoolItem it : items) {
             if (it.item.isEmpty()) continue;
             CompoundTag itTag = new CompoundTag();
-            itTag.put("item", it.item.save(provider));
+            itTag.put("item", it.item.save(new CompoundTag()));
             itTag.putInt("weight", it.weight);
             itTag.putInt("min", it.min);
             itTag.putInt("max", it.max);
@@ -770,11 +769,11 @@ public final class TicketType {
         return list;
     }
 
-    public static void loadItems(ListTag list, HolderLookup.Provider provider, List<PoolItem> out) {
+    public static void loadItems(ListTag list, List<PoolItem> out) {
         for (Tag iTag : list) {
             CompoundTag it = (CompoundTag) iTag;
             PoolItem pi = new PoolItem();
-            pi.item = ItemStack.parseOptional(provider, it.getCompound("item"));
+            pi.item = ItemStack.of(it.getCompound("item"));
             pi.weight = it.getInt("weight");
             pi.min = it.getInt("min");
             pi.max = it.getInt("max");

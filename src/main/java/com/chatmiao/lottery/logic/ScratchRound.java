@@ -5,12 +5,11 @@ import com.chatmiao.lottery.data.PlayStyle;
 import com.chatmiao.lottery.data.Prize;
 import com.chatmiao.lottery.data.Tier;
 import com.chatmiao.lottery.data.WishAnimStyle;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -111,7 +110,7 @@ public final class ScratchRound {
         return -1;
     }
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeVarInt(roundId);
         buf.writeVarInt(typeId);
         buf.writeUtf(typeName, 256);
@@ -128,14 +127,14 @@ public final class ScratchRound {
         buf.writeLong(radianceMask);
         buf.writeLong(fateMask);
         buf.writeVarInt(byproducts.size());
-        for (Prize bp : byproducts) Prize.STREAM_CODEC.encode(buf, bp);
+        for (Prize bp : byproducts) bp.write(buf);
         buf.writeVarInt(draws.size());
         for (Draw d : draws) d.write(buf);
         buf.writeVarIntArray(winning);
         buf.writeVarIntArray(board);
         writeSigned(buf, hitCells);
         buf.writeVarInt(palette.size());
-        for (ItemStack s : palette) ItemStack.STREAM_CODEC.encode(buf, s);
+        for (ItemStack s : palette) buf.writeItem(s);
         writeSigned(buf, paletteTier);
         buf.writeVarInt(reels.length);
         for (int[] reel : reels) writeSigned(buf, reel);
@@ -143,7 +142,7 @@ public final class ScratchRound {
         buf.writeLong(revealedMask);
     }
 
-    public static ScratchRound read(RegistryFriendlyByteBuf buf) {
+    public static ScratchRound read(FriendlyByteBuf buf) {
         ScratchRound r = new ScratchRound();
         r.roundId = buf.readVarInt();
         r.typeId = buf.readVarInt();
@@ -161,14 +160,14 @@ public final class ScratchRound {
         r.radianceMask = buf.readLong();
         r.fateMask = buf.readLong();
         int bpCount = Math.min(buf.readVarInt(), 16);
-        for (int i = 0; i < bpCount; i++) r.byproducts.add(Prize.STREAM_CODEC.decode(buf));
+        for (int i = 0; i < bpCount; i++) r.byproducts.add(Prize.read(buf));
         int n = Math.min(buf.readVarInt(), 64);
         for (int i = 0; i < n; i++) r.draws.add(Draw.read(buf));
         r.winning = buf.readVarIntArray(64);
         r.board = buf.readVarIntArray(64);
         r.hitCells = readSigned(buf, 64);
         int p = Math.min(buf.readVarInt(), 256);
-        for (int i = 0; i < p; i++) r.palette.add(ItemStack.STREAM_CODEC.decode(buf));
+        for (int i = 0; i < p; i++) r.palette.add(buf.readItem());
         r.paletteTier = readSigned(buf, 256);
         int reelCount = Math.min(buf.readVarInt(), 16);
         r.reels = new int[reelCount][];
@@ -178,12 +177,12 @@ public final class ScratchRound {
         return r;
     }
 
-    private static void writeSigned(RegistryFriendlyByteBuf buf, int[] arr) {
+    private static void writeSigned(FriendlyByteBuf buf, int[] arr) {
         buf.writeVarInt(arr.length);
         for (int v : arr) buf.writeVarInt(v + 2);
     }
 
-    private static int[] readSigned(RegistryFriendlyByteBuf buf, int max) {
+    private static int[] readSigned(FriendlyByteBuf buf, int max) {
         int n = buf.readVarInt();
         if (n > max) throw new IllegalArgumentException("array too long: " + n);
         int[] arr = new int[n];
@@ -191,7 +190,7 @@ public final class ScratchRound {
         return arr;
     }
 
-    public CompoundTag save(HolderLookup.Provider provider) {
+    public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putInt("roundId", roundId);
         tag.putInt("typeId", typeId);
@@ -210,17 +209,17 @@ public final class ScratchRound {
         if (fateMask != 0L) tag.putLong("fateMask", fateMask);
         if (!byproducts.isEmpty()) {
             ListTag bpList = new ListTag();
-            for (Prize bp : byproducts) bpList.add(bp.save(provider));
+            for (Prize bp : byproducts) bpList.add(bp.save());
             tag.put("byproducts", bpList);
         }
         ListTag drawList = new ListTag();
-        for (Draw d : draws) drawList.add(d.save(provider));
+        for (Draw d : draws) drawList.add(d.save());
         tag.put("draws", drawList);
         tag.putIntArray("winning", winning);
         tag.putIntArray("board", board);
         tag.putIntArray("hitCells", hitCells);
         ListTag pal = new ListTag();
-        for (ItemStack s : palette) pal.add(s.save(provider));
+        for (ItemStack s : palette) pal.add(s.save(new CompoundTag()));
         tag.put("palette", pal);
         tag.putIntArray("paletteTier", paletteTier);
         ListTag reelList = new ListTag();
@@ -231,7 +230,7 @@ public final class ScratchRound {
         return tag;
     }
 
-    public static ScratchRound load(CompoundTag tag, HolderLookup.Provider provider) {
+    public static ScratchRound load(CompoundTag tag) {
         ScratchRound r = new ScratchRound();
         r.roundId = tag.getInt("roundId");
         r.typeId = tag.getInt("typeId");
@@ -243,7 +242,7 @@ public final class ScratchRound {
             r.revealedMask = tag.getInt("revealed") & 0xFFFFFFFFL;
             int hit = tag.getInt("hitCell");
             if (tag.contains("prize")) {
-                Prize p = Prize.load(tag.getCompound("prize"), provider);
+                Prize p = Prize.load(tag.getCompound("prize"));
                 r.draws.add(new Draw(p, 0));
                 r.hitCells = new int[]{hit};
             } else {
@@ -268,14 +267,14 @@ public final class ScratchRound {
         r.fateMask = tag.getLong("fateMask");
         if (tag.contains("byproducts", Tag.TAG_LIST)) {
             for (Tag bpTag : tag.getList("byproducts", Tag.TAG_COMPOUND)) {
-                Prize bp = Prize.load((CompoundTag) bpTag, provider);
+                Prize bp = Prize.load((CompoundTag) bpTag);
                 if (!bp.item().isEmpty()) r.byproducts.add(bp);
             }
         }
-        for (Tag t : tag.getList("draws", Tag.TAG_COMPOUND)) r.draws.add(Draw.load((CompoundTag) t, provider));
+        for (Tag t : tag.getList("draws", Tag.TAG_COMPOUND)) r.draws.add(Draw.load((CompoundTag) t));
         r.hitCells = tag.getIntArray("hitCells");
         for (Tag t : tag.getList("palette", Tag.TAG_COMPOUND)) {
-            ItemStack s = ItemStack.parseOptional(provider, (CompoundTag) t);
+            ItemStack s = ItemStack.of((CompoundTag) t);
             r.palette.add(s.isEmpty() ? new ItemStack(net.minecraft.world.item.Items.BARRIER) : s);
         }
         r.paletteTier = tag.getIntArray("paletteTier");

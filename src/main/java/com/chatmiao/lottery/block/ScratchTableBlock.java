@@ -1,11 +1,10 @@
 package com.chatmiao.lottery.block;
 
 import com.chatmiao.lottery.LotteryConfig;
-import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -27,7 +26,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * hand reaches the block). {@link #HAS_TICKET} shows a ticket lying on the desk.
  */
 public class ScratchTableBlock extends Block implements EntityBlock {
-    public static final MapCodec<ScratchTableBlock> CODEC = simpleCodec(ScratchTableBlock::new);
     public static final BooleanProperty HAS_TICKET = BooleanProperty.create("has_ticket");
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
     private static final VoxelShape SHAPE = Block.box(0, 0, 0, 16, 15, 16);
@@ -35,11 +33,6 @@ public class ScratchTableBlock extends Block implements EntityBlock {
     public ScratchTableBlock(Properties properties) {
         super(properties);
         registerDefaultState(stateDefinition.any().setValue(HAS_TICKET, false).setValue(FACING, Direction.NORTH));
-    }
-
-    @Override
-    protected MapCodec<? extends Block> codec() {
-        return CODEC;
     }
 
     @Override
@@ -53,17 +46,17 @@ public class ScratchTableBlock extends Block implements EntityBlock {
     }
 
     @Override
-    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return SHAPE;
     }
 
     @Override
-    protected BlockState rotate(BlockState state, Rotation rotation) {
+    public BlockState rotate(BlockState state, Rotation rotation) {
         return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
-    protected BlockState mirror(BlockState state, Mirror mirror) {
+    public BlockState mirror(BlockState state, Mirror mirror) {
         return state.rotate(mirror.getRotation(state.getValue(FACING)));
     }
 
@@ -73,13 +66,13 @@ public class ScratchTableBlock extends Block implements EntityBlock {
     }
 
     @Override
-    protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
+    public float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
         if (!player.hasPermissions(LotteryConfig.opLevel())) return 0.0F;
         return super.getDestroyProgress(state, player, level, pos);
     }
 
     @Override
-    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
         if (!state.is(newState.getBlock()) && level.getBlockEntity(pos) instanceof ScratchTableBlockEntity table) {
             table.dropContents(level, pos);
         }

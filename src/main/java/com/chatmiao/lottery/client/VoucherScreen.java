@@ -14,7 +14,7 @@ import com.chatmiao.lottery.data.VoucherType;
 import com.chatmiao.lottery.network.Payloads;
 import io.github.humbleui.skija.Canvas;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.chatmiao.lottery.network.Network;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -98,7 +98,7 @@ public class VoucherScreen extends UiScreen {
     }
 
     private void save() {
-        PacketDistributor.sendToServer(new Payloads.SaveVoucher(edit.copy()));
+        Network.sendToServer(new Payloads.SaveVoucher(edit.copy()));
         status = t("gui.lottery.terminal.saving");
         statusColor = UiTheme.TEXT_DIM;
     }
@@ -115,7 +115,7 @@ public class VoucherScreen extends UiScreen {
             statusColor = UiTheme.DANGER;
             return;
         }
-        PacketDistributor.sendToServer(new Payloads.GenerateVoucher(edit.id, n));
+        Network.sendToServer(new Payloads.GenerateVoucher(edit.id, n));
     }
 
     @Override
@@ -147,7 +147,7 @@ public class VoucherScreen extends UiScreen {
         });
         UiWidgets.button(f, "new", new UiRect(listR.x(), panel.b() - 8.0F - 36.0F, LIST_W, 16.0F), newText, Kind.SECONDARY, true, () -> newVoucher());
         UiWidgets.button(f, "back", new UiRect(listR.x(), panel.b() - 8.0F - 16.0F, LIST_W, 16.0F), backText, Kind.GHOST, true,
-                () -> PacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.MENU)));
+                () -> Network.sendToServer(new Payloads.Request(Payloads.Request.MENU)));
 
         float rx = listR.r() + 14.0F, rw = panel.r() - 8.0F - rx;
         UiRect form = new UiRect(rx - 4.0F, top + 2.0F, rw + 4.0F, panel.b() - top - 10.0F);

@@ -146,9 +146,9 @@ public abstract class UiScreen extends Screen {
     // ================================================================== 渲染
 
     @Override
-    public final void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public final void renderBackground(GuiGraphics g) {
         // 世界里的遮罩由 Skija 画（带淡入）；只有没有世界时才需要原版背景（全景图）
-        if (minecraft != null && minecraft.level == null) super.renderBackground(g, mouseX, mouseY, partialTick);
+        if (minecraft != null && minecraft.level == null) super.renderBackground(g);
     }
 
     @Override
@@ -169,7 +169,7 @@ public abstract class UiScreen extends Screen {
     }
 
     private void renderBroken(GuiGraphics g) {
-        if (minecraft != null && minecraft.level == null) renderBackground(g, 0, 0, 0);
+        if (minecraft != null && minecraft.level == null) renderBackground(g);
         g.drawCenteredString(font, Component.literal("AtomLib UI 不可用（见日志），按 ESC 关闭"), width / 2, height / 2, 0xFFFF6060);
     }
 
@@ -200,7 +200,7 @@ public abstract class UiScreen extends Screen {
         frame.pageItems().begin(mx, my, !modal && !closing);
         frame.modalItems().begin(mx, my, modal);
 
-        if (minecraft.level == null) renderBackground(g, mouseX, mouseY, 0.0F);
+        if (minecraft.level == null) renderBackground(g);
 
         // ---- 页面层
         final boolean stage = fullStage();
@@ -291,9 +291,9 @@ public abstract class UiScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double x, double y, double scrollY) {
         if (frame.input().scroll(ux(x), ux(y), scrollY)) return true;
-        return super.mouseScrolled(x, y, scrollX, scrollY);
+        return super.mouseScrolled(x, y, scrollY);
     }
 
     @Override

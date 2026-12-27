@@ -1,26 +1,27 @@
 package com.chatmiao.lottery.data;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** A prize: one item (count 1 template, components kept) and how many of it. Count may exceed a stack. */
+/** A prize: one item (count 1 template, NBT kept) and how many of it. Count may exceed a stack. */
 public record Prize(ItemStack item, int count) {
-    public static final StreamCodec<RegistryFriendlyByteBuf, Prize> STREAM_CODEC = StreamCodec.of(
-            (buf, p) -> {
-                ItemStack.STREAM_CODEC.encode(buf, p.item);
-                buf.writeVarInt(p.count);
-            },
-            buf -> new Prize(ItemStack.STREAM_CODEC.decode(buf), buf.readVarInt()));
 
     public Prize {
         item = item.copyWithCount(1);
+    }
+
+    public void write(FriendlyByteBuf buf) {
+        buf.writeItem(item);
+        buf.writeVarInt(count);
+    }
+
+    public static Prize read(FriendlyByteBuf buf) {
+        return new Prize(buf.readItem(), buf.readVarInt());
     }
 
     /** Splits into stacks that respect max stack size. */
@@ -47,14 +48,14 @@ public record Prize(ItemStack item, int count) {
         return Component.translatable("gui.lottery.prizes_more", prizes.get(0).describe(), prizes.size());
     }
 
-    public CompoundTag save(HolderLookup.Provider provider) {
+    public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
-        tag.put("item", item.save(provider));
+        tag.put("item", item.save(new CompoundTag()));
         tag.putInt("count", count);
         return tag;
     }
 
-    public static Prize load(CompoundTag tag, HolderLookup.Provider provider) {
-        return new Prize(ItemStack.parseOptional(provider, tag.getCompound("item")), tag.getInt("count"));
+    public static Prize load(CompoundTag tag) {
+        return new Prize(ItemStack.of(tag.getCompound("item")), tag.getInt("count"));
     }
 }

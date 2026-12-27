@@ -27,7 +27,7 @@ import io.github.humbleui.skija.Canvas;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.chatmiao.lottery.network.Network;
 import org.lwjgl.glfw.GLFW;
 
 import java.time.Instant;
@@ -545,15 +545,15 @@ public class TerminalScreen extends UiScreen {
     }
 
     private void clickBack() {
-        guardUnsaved(() -> PacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.MENU)));
+        guardUnsaved(() -> Network.sendToServer(new Payloads.Request(Payloads.Request.MENU)));
     }
 
     private void clickGotoMichi() {
-        guardUnsaved(() -> PacketDistributor.sendToServer(new Payloads.OpenMichiForType(edit.id)));
+        guardUnsaved(() -> Network.sendToServer(new Payloads.OpenMichiForType(edit.id)));
     }
 
     private void clickGotoPools() {
-        guardUnsaved(() -> PacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.PRIZE_POOLS)));
+        guardUnsaved(() -> Network.sendToServer(new Payloads.Request(Payloads.Request.PRIZE_POOLS)));
     }
 
     private void clickAvailable(PrizePool src) {
@@ -656,7 +656,7 @@ public class TerminalScreen extends UiScreen {
         TicketType out = edit.copy();
         out.sanitize();
         awaitingSave = true;
-        PacketDistributor.sendToServer(new Payloads.SaveType(out));
+        Network.sendToServer(new Payloads.SaveType(out));
         toast.info(txtSaving);
     }
 
@@ -673,7 +673,7 @@ public class TerminalScreen extends UiScreen {
             return;
         }
         pendingGenCount = n;
-        PacketDistributor.sendToServer(new Payloads.Generate(edit.id, n));
+        Network.sendToServer(new Payloads.Generate(edit.id, n));
     }
 
     // ---- Dev / ScreenshotDemo hooks (preserve signature + confirm modal hook)
@@ -836,7 +836,7 @@ public class TerminalScreen extends UiScreen {
                 Component[] hover = new Component[]{
                         it.item.getHoverName(),
                         Component.translatable("gui.lottery.terminal.item_hover", range, pct(overall))
-                                .withColor(UiTheme.TEXT_DIM & 0x00FFFFFF)
+                                .withStyle(st -> st.withColor(UiTheme.TEXT_DIM & 0x00FFFFFF))
                 };
                 view.selPoolItems.add(new PoolItemView(it.item, hover));
             }

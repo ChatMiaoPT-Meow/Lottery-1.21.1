@@ -88,7 +88,9 @@ public final class UiTextField {
     /** 由 UiInput 在按下时调用：聚焦并把光标放到点击位置。 */
     void pressed(float ux) {
         focus();
-        box.moveCursorTo(charIndexAt(ux), Screen.hasShiftDown());
+        int pos = charIndexAt(ux);
+        box.setCursorPosition(pos);
+        if (!Screen.hasShiftDown()) box.setHighlightPos(pos);
     }
 
     private int charIndexAt(float ux) {

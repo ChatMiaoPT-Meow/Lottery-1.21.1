@@ -152,7 +152,7 @@ public final class Roller {
     private static int paletteIndex(List<ItemStack> palette, List<Integer> tiers, Draw d, RandomSource random) {
         ItemStack item = d.prize().item();
         for (int i = 0; i < palette.size(); i++) {
-            if (ItemStack.isSameItemSameComponents(palette.get(i), item)) return i;
+            if (ItemStack.isSameItemSameTags(palette.get(i), item)) return i;
         }
         if (palette.size() >= MAX_PALETTE) return random.nextInt(palette.size());
         palette.add(item.copyWithCount(1));

@@ -1,7 +1,7 @@
 package com.chatmiao.lottery.data;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 /**
  * One rarity pity track (保底轨道) on a {@link TicketType}, e.g.:
@@ -72,7 +72,7 @@ public final class PityTrack {
         return new PityTrack(tier, hardCount, softStart, softStep, upEnabled, featuredRate);
     }
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeVarInt(tier);
         buf.writeVarInt(hardCount);
         buf.writeVarInt(softStart);
@@ -81,7 +81,7 @@ public final class PityTrack {
         buf.writeDouble(featuredRate);
     }
 
-    public static PityTrack read(RegistryFriendlyByteBuf buf) {
+    public static PityTrack read(FriendlyByteBuf buf) {
         PityTrack t = new PityTrack(
                 buf.readVarInt(),
                 buf.readVarInt(),

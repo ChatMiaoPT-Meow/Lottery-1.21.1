@@ -1,10 +1,9 @@
 package com.chatmiao.lottery.data;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +21,7 @@ public final class PullRecord {
     public boolean anyRadiance;
     public boolean anyFate;
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeVarLong(time);
         buf.writeVarInt(typeId);
         buf.writeUtf(typeName, 256);
@@ -34,7 +33,7 @@ public final class PullRecord {
         for (Draw d : wins) d.write(buf);
     }
 
-    public static PullRecord read(RegistryFriendlyByteBuf buf) {
+    public static PullRecord read(FriendlyByteBuf buf) {
         PullRecord r = new PullRecord();
         r.time = buf.readVarLong();
         r.typeId = buf.readVarInt();
@@ -48,7 +47,7 @@ public final class PullRecord {
         return r;
     }
 
-    public CompoundTag save(HolderLookup.Provider provider) {
+    public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putLong("time", time);
         tag.putInt("type", typeId);
@@ -58,12 +57,12 @@ public final class PullRecord {
         if (anyRadiance) tag.putBoolean("anyRadiance", true);
         if (anyFate) tag.putBoolean("anyFate", true);
         ListTag list = new ListTag();
-        for (Draw d : wins) list.add(d.save(provider));
+        for (Draw d : wins) list.add(d.save());
         tag.put("wins", list);
         return tag;
     }
 
-    public static PullRecord load(CompoundTag tag, HolderLookup.Provider provider) {
+    public static PullRecord load(CompoundTag tag) {
         PullRecord r = new PullRecord();
         r.time = tag.getLong("time");
         r.typeId = tag.getInt("type");
@@ -73,7 +72,7 @@ public final class PullRecord {
         r.anyRadiance = tag.getBoolean("anyRadiance");
         r.anyFate = tag.getBoolean("anyFate");
         for (Tag t : tag.getList("wins", Tag.TAG_COMPOUND)) {
-            Draw d = Draw.load((CompoundTag) t, provider);
+            Draw d = Draw.load((CompoundTag) t);
             if (d.won()) r.wins.add(d);
         }
         return r;

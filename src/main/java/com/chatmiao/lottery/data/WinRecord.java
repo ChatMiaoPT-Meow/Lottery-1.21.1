@@ -1,6 +1,5 @@
 package com.chatmiao.lottery.data;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -23,16 +22,16 @@ public final class WinRecord {
     public UUID redeemerId;
     public String redeemerName = "";
 
-    public CompoundTag save(HolderLookup.Provider provider) {
+    public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putString("winId", winId);
         tag.putInt("typeId", typeId);
         tag.putString("typeName", typeName);
         ListTag list = new ListTag();
-        for (Prize p : prizes) list.add(p.save(provider));
+        for (Prize p : prizes) list.add(p.save());
         tag.put("prizes", list);
         // the first prize is also kept under the old key so older versions of the mod can still read the record
-        if (!prizes.isEmpty()) tag.put("prize", prizes.get(0).save(provider));
+        if (!prizes.isEmpty()) tag.put("prize", prizes.get(0).save());
         tag.putUUID("winner", winnerId);
         tag.putString("winnerName", winnerName);
         tag.putLong("rolledAt", rolledAt);
@@ -45,15 +44,15 @@ public final class WinRecord {
         return tag;
     }
 
-    public static WinRecord load(CompoundTag tag, HolderLookup.Provider provider) {
+    public static WinRecord load(CompoundTag tag) {
         WinRecord r = new WinRecord();
         r.winId = tag.getString("winId");
         r.typeId = tag.getInt("typeId");
         r.typeName = tag.getString("typeName");
         if (tag.contains("prizes", Tag.TAG_LIST)) {
-            for (Tag t : tag.getList("prizes", Tag.TAG_COMPOUND)) r.prizes.add(Prize.load((CompoundTag) t, provider));
+            for (Tag t : tag.getList("prizes", Tag.TAG_COMPOUND)) r.prizes.add(Prize.load((CompoundTag) t));
         } else if (tag.contains("prize")) {
-            r.prizes.add(Prize.load(tag.getCompound("prize"), provider));
+            r.prizes.add(Prize.load(tag.getCompound("prize")));
         }
         r.prizes.removeIf(p -> p.item().isEmpty() || p.count() <= 0);
         r.winnerId = tag.getUUID("winner");

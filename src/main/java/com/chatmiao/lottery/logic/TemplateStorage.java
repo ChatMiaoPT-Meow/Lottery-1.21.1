@@ -40,13 +40,12 @@ public final class TemplateStorage {
     /** Materializes the 5 built-in Michi JSON templates into {@code <world>/lottery/templates/} if absent. */
     public static void ensureDefaults(MinecraftServer server) {
         Path d = dir(server);
-        var provider = server.registryAccess();
         for (int i = 0; i < MichiPresets.COUNT; i++) {
             Path target = d.resolve(MichiPresets.slug(i) + ".json");
             if (Files.exists(target)) continue;
             try {
                 MichiConfig cfg = MichiPresets.buildFullTemplate(i);
-                Files.writeString(target, GSON.toJson(cfg.toJson(provider)), StandardCharsets.UTF_8);
+                Files.writeString(target, GSON.toJson(cfg.toJson()), StandardCharsets.UTF_8);
             } catch (Exception e) {
                 LotteryMod.LOGGER.error("Failed to write default Michi template {}", target.getFileName(), e);
             }
@@ -79,7 +78,7 @@ public final class TemplateStorage {
         if (safe.isEmpty()) safe = "michi_template";
         Path target = dir(server).resolve(safe + ".json");
         try {
-            String json = GSON.toJson(config.toJson(server.registryAccess()));
+            String json = GSON.toJson(config.toJson());
             Files.writeString(target, json, StandardCharsets.UTF_8);
             return safe;
         } catch (Exception e) {
@@ -98,7 +97,7 @@ public final class TemplateStorage {
         try {
             String raw = Files.readString(target, StandardCharsets.UTF_8);
             JsonObject obj = JsonParser.parseString(raw).getAsJsonObject();
-            return MichiConfig.fromJson(obj, server.registryAccess());
+            return MichiConfig.fromJson(obj);
         } catch (Exception e) {
             LotteryMod.LOGGER.error("Failed to import Michi template {}", safe, e);
             return null;

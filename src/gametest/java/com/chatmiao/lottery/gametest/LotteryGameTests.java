@@ -1095,9 +1095,9 @@ public class LotteryGameTests {
 
 
     @GameTest(template = "empty")
-    public static void michiWishAnimAndRandomPoolTest(GameTestHelper h) {
-        LotteryData data = LotteryData.get(h.getLevel().getServer());
-        ServerPlayer player = player(h);
+    public void michiWishAnimAndRandomPoolTest(GameTestHelper h) {
+        LotteryData data = freshData(h);
+        ServerPlayer player = fakePlayer(h, "AnimTester");
 
         // 1. Per-pool animation assignment & JSON round-trip
         com.chatmiao.lottery.data.MichiConfig cfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(

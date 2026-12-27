@@ -1,9 +1,8 @@
 package com.chatmiao.lottery.data;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,13 +44,13 @@ public final class PrizePool {
         for (TicketType.PoolItem it : items) it.sanitize();
     }
 
-    public void write(RegistryFriendlyByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeVarInt(id);
         buf.writeUtf(name, 256);
         TicketType.writeItems(buf, items);
     }
 
-    public static PrizePool read(RegistryFriendlyByteBuf buf) {
+    public static PrizePool read(FriendlyByteBuf buf) {
         PrizePool p = new PrizePool();
         p.id = buf.readVarInt();
         p.name = buf.readUtf(256);
@@ -59,20 +58,20 @@ public final class PrizePool {
         return p;
     }
 
-    public CompoundTag save(HolderLookup.Provider provider) {
+    public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putInt("id", id);
         tag.putString("name", name);
-        tag.put("items", TicketType.saveItems(items, provider));
+        tag.put("items", TicketType.saveItems(items));
         return tag;
     }
 
-    public static PrizePool load(CompoundTag tag, HolderLookup.Provider provider) {
+    public static PrizePool load(CompoundTag tag) {
         PrizePool p = new PrizePool();
         p.id = tag.getInt("id");
         p.name = tag.getString("name");
         p.legacyTier = tag.contains("tier") ? Tier.clamp(tag.getInt("tier")) : -1;
-        TicketType.loadItems(tag.getList("items", Tag.TAG_COMPOUND), provider, p.items);
+        TicketType.loadItems(tag.getList("items", Tag.TAG_COMPOUND), p.items);
         return p;
     }
 

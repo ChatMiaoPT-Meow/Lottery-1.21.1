@@ -1,6 +1,5 @@
 package com.chatmiao.lottery.logic;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 
 /**
@@ -17,18 +16,18 @@ public final class HubSession {
     /** Bit per draw: the player got this item from the gacha for the first time ("NEW"). */
     public long newMask;
 
-    public CompoundTag save(HolderLookup.Provider provider) {
+    public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
-        tag.put("round", round.save(provider));
+        tag.put("round", round.save());
         tag.putBoolean("multi", multi);
         tag.putInt("delivery", delivery);
         tag.putLong("newMask", newMask);
         return tag;
     }
 
-    public static HubSession load(CompoundTag tag, HolderLookup.Provider provider) {
+    public static HubSession load(CompoundTag tag) {
         HubSession s = new HubSession();
-        s.round = ScratchRound.load(tag.getCompound("round"), provider);
+        s.round = ScratchRound.load(tag.getCompound("round"));
         s.multi = tag.getBoolean("multi");
         s.delivery = tag.getInt("delivery");
         s.newMask = tag.getLong("newMask");

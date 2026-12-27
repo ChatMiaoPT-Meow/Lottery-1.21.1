@@ -25,7 +25,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.chatmiao.lottery.network.Network;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -253,7 +253,7 @@ public class ScratchScreen extends UiScreen implements RoundScreen {
         long fresh = m & ~revealed & round.allMask();
         if (fresh == 0) return;
         revealed |= fresh;
-        PacketDistributor.sendToServer(source.hub()
+        Network.sendToServer(source.hub()
                 ? new Payloads.HubReveal(round.roundId, fresh)
                 : new Payloads.Reveal(pos, round.roundId, fresh));
         progText = Long.bitCount(revealed & round.allMask()) + "/" + Long.bitCount(round.allMask());
@@ -296,10 +296,10 @@ public class ScratchScreen extends UiScreen implements RoundScreen {
         if (waiting) return;
         waiting = true;
         if (source.hub()) {
-            PacketDistributor.sendToServer(new Payloads.HubFinish(round.roundId, next, allowShopPay, GachaClientState.animPreference()));
+            Network.sendToServer(new Payloads.HubFinish(round.roundId, next, allowShopPay, GachaClientState.animPreference()));
             return;
         }
-        PacketDistributor.sendToServer(new Payloads.Finish(pos, round.roundId, next));
+        Network.sendToServer(new Payloads.Finish(pos, round.roundId, next));
         if (!next) onClose();
     }
 

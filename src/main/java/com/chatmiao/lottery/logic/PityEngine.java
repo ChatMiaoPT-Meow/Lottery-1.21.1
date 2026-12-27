@@ -254,7 +254,7 @@ public final class PityEngine {
                 // Update Fate Points if Epitomized Path is charted and didn't just consume full Fate Points
                 if (validChart && !fateHit && d.won()) {
                     FeaturedTarget target = targets.get(state.fateTargetIndex);
-                    if (ItemStack.isSameItemSameComponents(d.prize().item(), target.item().item)) {
+                    if (ItemStack.isSameItemSameTags(d.prize().item(), target.item().item)) {
                         state.fatePoints = 0;
                     } else {
                         state.fatePoints = Math.min(type.maxFatePoints, state.fatePoints + 1);

@@ -23,7 +23,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.chatmiao.lottery.network.Network;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -166,7 +166,7 @@ public class WishRevealScreen extends UiScreen {
         builtIndex = -1;
         sparks.clear();
         if (index < round.draws.size() && index < 64) {
-            PacketDistributor.sendToServer(new Payloads.HubReveal(round.roundId, 1L << index));
+            Network.sendToServer(new Payloads.HubReveal(round.roundId, 1L << index));
             round.revealedMask |= (1L << index) & round.allMask();
         }
         if (qualifiesForMythicEntrance(index)) {
@@ -242,7 +242,7 @@ public class WishRevealScreen extends UiScreen {
             if (index < 64) round.revealedMask |= (1L << index) & round.allMask();
             Draw d = round.draws.get(index);
             if (d.won() && d.tier() >= 3) {
-                PacketDistributor.sendToServer(new Payloads.HubReveal(round.roundId, round.revealedMask));
+                Network.sendToServer(new Payloads.HubReveal(round.roundId, round.revealedMask));
                 prepareCurrentItem();
                 return;
             }
@@ -260,7 +260,7 @@ public class WishRevealScreen extends UiScreen {
         finished = true;
         long all = round.allMask();
         round.revealedMask = all;
-        PacketDistributor.sendToServer(new Payloads.HubReveal(round.roundId, all));
+        Network.sendToServer(new Payloads.HubReveal(round.roundId, all));
         minecraft.setScreen(PlayScreen.create(state));
     }
 

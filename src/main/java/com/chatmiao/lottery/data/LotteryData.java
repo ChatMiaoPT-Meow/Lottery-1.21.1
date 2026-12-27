@@ -1,7 +1,6 @@
 package com.chatmiao.lottery.data;
 
 import com.chatmiao.lottery.logic.PityEngine;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -111,8 +110,7 @@ public final class LotteryData extends SavedData {
     }
 
     public static LotteryData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(LotteryData::new, LotteryData::load, null), FILE);
+        return server.overworld().getDataStorage().computeIfAbsent(LotteryData::load, LotteryData::new, FILE);
     }
 
     // ---------------- types ----------------
@@ -331,17 +329,17 @@ public final class LotteryData extends SavedData {
 
     // ---------------- persistence ----------------
 
-    private static LotteryData load(CompoundTag tag, HolderLookup.Provider provider) {
+    private static LotteryData load(CompoundTag tag) {
         LotteryData data = new LotteryData();
         data.nextTypeId = Math.max(1, tag.getInt("nextTypeId"));
         for (Tag t : tag.getList("types", Tag.TAG_COMPOUND)) {
-            TicketType type = TicketType.load((CompoundTag) t, provider);
+            TicketType type = TicketType.load((CompoundTag) t);
             data.types.put(type.id, type);
             data.nextTypeId = Math.max(data.nextTypeId, type.id + 1);
         }
         data.nextPoolId = Math.max(1, tag.getInt("nextPoolId"));
         for (Tag t : tag.getList("prizePools", Tag.TAG_COMPOUND)) {
-            PrizePool p = PrizePool.load((CompoundTag) t, provider);
+            PrizePool p = PrizePool.load((CompoundTag) t);
             data.prizePools.put(p.id, p);
             data.nextPoolId = Math.max(data.nextPoolId, p.id + 1);
         }
@@ -366,7 +364,7 @@ public final class LotteryData extends SavedData {
             data.setDirty();
         }
         for (Tag t : tag.getList("wins", Tag.TAG_COMPOUND)) {
-            WinRecord r = WinRecord.load((CompoundTag) t, provider);
+            WinRecord r = WinRecord.load((CompoundTag) t);
             data.wins.put(r.winId, r);
         }
         for (Tag t : tag.getList("pity", Tag.TAG_COMPOUND)) {
@@ -407,7 +405,7 @@ public final class LotteryData extends SavedData {
             CompoundTag s = (CompoundTag) t;
             if (!s.hasUUID("player")) continue;
             try {
-                data.sessions.put(s.getUUID("player"), com.chatmiao.lottery.logic.HubSession.load(s.getCompound("session"), provider));
+                data.sessions.put(s.getUUID("player"), com.chatmiao.lottery.logic.HubSession.load(s.getCompound("session")));
             } catch (RuntimeException e) {
                 com.chatmiao.lottery.LotteryMod.LOGGER.error("Dropping unreadable gacha session of {}", s.getUUID("player"), e);
             }
@@ -416,7 +414,7 @@ public final class LotteryData extends SavedData {
             CompoundTag h = (CompoundTag) t;
             if (!h.hasUUID("player")) continue;
             java.util.ArrayDeque<PullRecord> list = new java.util.ArrayDeque<>();
-            for (Tag r : h.getList("records", Tag.TAG_COMPOUND)) list.addLast(PullRecord.load((CompoundTag) r, provider));
+            for (Tag r : h.getList("records", Tag.TAG_COMPOUND)) list.addLast(PullRecord.load((CompoundTag) r));
             data.history.put(h.getUUID("player"), list);
         }
         for (Tag t : tag.getList("collection", Tag.TAG_COMPOUND)) {
@@ -432,17 +430,17 @@ public final class LotteryData extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
+    public CompoundTag save(CompoundTag tag) {
         tag.putInt("nextTypeId", nextTypeId);
         ListTag typeList = new ListTag();
-        for (TicketType t : types.values()) typeList.add(t.save(provider));
+        for (TicketType t : types.values()) typeList.add(t.save());
         tag.put("types", typeList);
         tag.putInt("nextPoolId", nextPoolId);
         ListTag poolList = new ListTag();
-        for (PrizePool p : prizePools.values()) poolList.add(p.save(provider));
+        for (PrizePool p : prizePools.values()) poolList.add(p.save());
         tag.put("prizePools", poolList);
         ListTag winList = new ListTag();
-        for (WinRecord r : wins.values()) winList.add(r.save(provider));
+        for (WinRecord r : wins.values()) winList.add(r.save());
         tag.put("wins", winList);
         ListTag pityList = new ListTag();
         for (Map.Entry<UUID, Map<Integer, Integer>> e : pity.entrySet()) {
@@ -476,7 +474,7 @@ public final class LotteryData extends SavedData {
         for (Map.Entry<UUID, com.chatmiao.lottery.logic.HubSession> e : sessions.entrySet()) {
             CompoundTag s = new CompoundTag();
             s.putUUID("player", e.getKey());
-            s.put("session", e.getValue().save(provider));
+            s.put("session", e.getValue().save());
             sessionList.add(s);
         }
         tag.put("sessions", sessionList);
@@ -485,7 +483,7 @@ public final class LotteryData extends SavedData {
             CompoundTag h = new CompoundTag();
             h.putUUID("player", e.getKey());
             ListTag records = new ListTag();
-            for (PullRecord r : e.getValue()) records.add(r.save(provider));
+            for (PullRecord r : e.getValue()) records.add(r.save());
             h.put("records", records);
             historyList.add(h);
         }
