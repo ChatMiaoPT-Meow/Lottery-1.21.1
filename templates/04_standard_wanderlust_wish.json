@@ -1,0 +1,159 @@
+{
+  "schema": "lottery_michi_template_v1",
+  "name": "奔行世间·常驻祈愿",
+  "wishAnim": "random",
+  "autoVoucherName": "相遇祈愿券",
+  "autoVoucherColor": "#62B6FF",
+  "costSingle": 1,
+  "multiCount": 10,
+  "costMulti": 10,
+  "rates": {
+    "tier5_bp": 60,
+    "tier4_bp": 510,
+    "tier3_bp": 9430,
+    "empty_bp": 0
+  },
+  "michiRules": {
+    "hard5": 90,
+    "soft5Start": 74,
+    "soft5StepBp": 600,
+    "up5Enabled": false,
+    "up5RateBp": 5000,
+    "hard4": 10,
+    "soft4Start": 9,
+    "soft4StepBp": 5100,
+    "up4Enabled": false,
+    "up4RateBp": 5000,
+    "guaranteeTier": 3,
+    "capturingRadiance": false,
+    "epitomizedPath": false,
+    "maxFatePoints": 1,
+    "maxPullsPerPlayer": 0
+  },
+  "byproducts": {
+    "enabled": true,
+    "stardustItem": {
+      "id": "minecraft:amethyst_shard",
+      "customName": "无主的星尘",
+      "glint": true
+    },
+    "stardustCount": 15,
+    "starglitterItem": {
+      "id": "minecraft:echo_shard",
+      "customName": "无主的星辉",
+      "glint": true
+    },
+    "starglitterTier3Count": 2,
+    "starglitterTier4Count": 10
+  },
+  "buckets": {
+    "star5_up": [],
+    "star5_standard": [
+      {
+        "id": "minecraft:nether_star",
+        "customName": "★5 天空之傲·璀璨星核",
+        "glint": true,
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:elytra",
+        "customName": "★5 风神眷属滑翔翼",
+        "glint": true,
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:netherite_chestplate",
+        "customName": "★5 不灭磐岩重铠",
+        "glint": true,
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:totem_of_undying",
+        "customName": "★5 七七度厄真符",
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "star4_up": [],
+    "star4_standard": [
+      {
+        "id": "minecraft:netherite_scrap",
+        "customName": "★4 远古玄铁残片",
+        "weight": 25,
+        "min": 2,
+        "max": 3
+      },
+      {
+        "id": "minecraft:diamond",
+        "customName": "★4 冒险家原钻",
+        "weight": 25,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:golden_apple",
+        "customName": "★4 蒙德烤苹果金礼",
+        "weight": 25,
+        "min": 2,
+        "max": 4
+      },
+      {
+        "id": "minecraft:shulker_shell",
+        "customName": "★4 尘歌壶扩容匣壳",
+        "weight": 25,
+        "min": 1,
+        "max": 2
+      }
+    ],
+    "star3_base": [
+      {
+        "id": "minecraft:iron_ingot",
+        "customName": "★3 精锻良铁锭",
+        "weight": 25,
+        "min": 4,
+        "max": 8
+      },
+      {
+        "id": "minecraft:gold_ingot",
+        "customName": "★3 摩拉金铸锭",
+        "weight": 20,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:lapis_lazuli",
+        "customName": "★3 讨龙英杰青金",
+        "weight": 20,
+        "min": 6,
+        "max": 12
+      },
+      {
+        "id": "minecraft:experience_bottle",
+        "customName": "★3 流浪者的经验瓶",
+        "weight": 20,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:cooked_beef",
+        "customName": "★3 甜甜花酿烤肉",
+        "weight": 15,
+        "min": 6,
+        "max": 10
+      }
+    ]
+  },
+  "shopBridge": {
+    "payMode": 1,
+    "unitPrice": 160,
+    "costSingle": 160,
+    "costMulti": 1600
+  }
+}

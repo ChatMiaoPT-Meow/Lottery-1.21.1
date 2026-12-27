@@ -54,6 +54,7 @@ public final class ClientEvents {
         public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
             TicketNames.clear();
             VoucherNames.clear();
+            GachaClientState.reset();
         }
 
         @SubscribeEvent

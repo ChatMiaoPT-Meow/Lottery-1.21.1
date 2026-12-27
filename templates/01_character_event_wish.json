@@ -1,0 +1,197 @@
+{
+  "schema": "lottery_michi_template_v1",
+  "name": "赤月之形·限定祈愿",
+  "wishAnim": "rune_seal",
+  "autoVoucherName": "纠缠祈愿券",
+  "autoVoucherColor": "#E87AC8",
+  "costSingle": 1,
+  "multiCount": 10,
+  "costMulti": 10,
+  "rates": {
+    "tier5_bp": 60,
+    "tier4_bp": 510,
+    "tier3_bp": 9430,
+    "empty_bp": 0
+  },
+  "michiRules": {
+    "hard5": 90,
+    "soft5Start": 74,
+    "soft5StepBp": 600,
+    "up5Enabled": true,
+    "up5RateBp": 5000,
+    "hard4": 10,
+    "soft4Start": 9,
+    "soft4StepBp": 5100,
+    "up4Enabled": true,
+    "up4RateBp": 5000,
+    "guaranteeTier": 3,
+    "capturingRadiance": true,
+    "epitomizedPath": false,
+    "maxFatePoints": 1,
+    "maxPullsPerPlayer": 0
+  },
+  "byproducts": {
+    "enabled": true,
+    "stardustItem": {
+      "id": "minecraft:amethyst_shard",
+      "customName": "无主的星尘",
+      "glint": true
+    },
+    "stardustCount": 15,
+    "starglitterItem": {
+      "id": "minecraft:echo_shard",
+      "customName": "无主的星辉",
+      "glint": true
+    },
+    "starglitterTier3Count": 2,
+    "starglitterTier4Count": 10
+  },
+  "buckets": {
+    "star5_up": [
+      {
+        "id": "minecraft:nether_star",
+        "customName": "★5 赤月圣遗·烬炎核心 [限定UP]",
+        "glint": true,
+        "weight": 100,
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "star5_standard": [
+      {
+        "id": "minecraft:totem_of_undying",
+        "customName": "★5 晨曦守护之证",
+        "weight": 20,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:elytra",
+        "customName": "★5 蒲公英流风之翼",
+        "weight": 20,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:enchanted_golden_apple",
+        "customName": "★5 七天神赐金果",
+        "glint": true,
+        "weight": 20,
+        "min": 2,
+        "max": 2
+      },
+      {
+        "id": "minecraft:heavy_core",
+        "customName": "★5 刻晴雷楔重核",
+        "glint": true,
+        "weight": 20,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:heart_of_the_sea",
+        "customName": "★5 莫娜星海真珠",
+        "glint": true,
+        "weight": 20,
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "star4_up": [
+      {
+        "id": "minecraft:netherite_ingot",
+        "customName": "★4 玄岩精炼合金 [UP]",
+        "weight": 10,
+        "min": 1,
+        "max": 2
+      },
+      {
+        "id": "minecraft:diamond_block",
+        "customName": "★4 苍晶聚能方碑 [UP]",
+        "weight": 10,
+        "min": 1,
+        "max": 2
+      },
+      {
+        "id": "minecraft:shulker_shell",
+        "customName": "★4 虚空行囊甲壳 [UP]",
+        "weight": 10,
+        "min": 2,
+        "max": 2
+      }
+    ],
+    "star4_standard": [
+      {
+        "id": "minecraft:diamond",
+        "customName": "★4 璀璨原钻",
+        "weight": 25,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:emerald",
+        "customName": "★4 须弥智翠",
+        "weight": 25,
+        "min": 6,
+        "max": 12
+      },
+      {
+        "id": "minecraft:golden_apple",
+        "customName": "★4 赐福金苹果",
+        "weight": 25,
+        "min": 2,
+        "max": 4
+      },
+      {
+        "id": "minecraft:ender_pearl",
+        "customName": "★4 渊下折跃珠",
+        "weight": 25,
+        "min": 4,
+        "max": 8
+      }
+    ],
+    "star3_base": [
+      {
+        "id": "minecraft:iron_ingot",
+        "customName": "★3 精锻良铁锭",
+        "weight": 25,
+        "min": 4,
+        "max": 8
+      },
+      {
+        "id": "minecraft:gold_ingot",
+        "customName": "★3 摩拉金铸锭",
+        "weight": 20,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:lapis_lazuli",
+        "customName": "★3 讨龙英杰青金",
+        "weight": 20,
+        "min": 6,
+        "max": 12
+      },
+      {
+        "id": "minecraft:experience_bottle",
+        "customName": "★3 流浪者的经验瓶",
+        "weight": 20,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:cooked_beef",
+        "customName": "★3 甜甜花酿烤肉",
+        "weight": 15,
+        "min": 6,
+        "max": 10
+      }
+    ]
+  },
+  "shopBridge": {
+    "payMode": 1,
+    "unitPrice": 160,
+    "costSingle": 160,
+    "costMulti": 1600
+  }
+}

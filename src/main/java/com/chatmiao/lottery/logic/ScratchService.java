@@ -4,9 +4,11 @@ import com.chatmiao.lottery.LotteryConfig;
 import com.chatmiao.lottery.block.ScratchTableBlockEntity;
 import com.chatmiao.lottery.data.Draw;
 import com.chatmiao.lottery.data.LotteryData;
+import com.chatmiao.lottery.data.PityState;
 import com.chatmiao.lottery.data.Prize;
 import com.chatmiao.lottery.data.TicketType;
 import com.chatmiao.lottery.data.WinRecord;
+import com.chatmiao.lottery.data.WishAnimStyle;
 import com.chatmiao.lottery.item.ScratchTicketItem;
 import com.chatmiao.lottery.item.WinTicketData;
 import com.chatmiao.lottery.item.WinningTicketItem;
@@ -27,15 +29,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 刮奖台 server logic.
- * <p>
- * Anti-reroll rule: a ticket's result is rolled and locked the moment it is taken off the table's
- * stack (when the GUI opens or "再来一张" is pressed). Closing the GUI, relogging or breaking the
- * table never re-rolls; reopening shows the same ticket.
+ * 刮奖台 server logic. Shares per-player {@link PityState} with {@link HubService}.
  */
 public final class ScratchService {
 
-    /** Right-click on a scratch table with the main hand (server side). */
     public static void onUse(ServerPlayer player, BlockPos pos, ScratchTableBlockEntity table) {
         ItemStack held = player.getMainHandItem();
         boolean sneaking = player.isSecondaryUseActive();
@@ -118,7 +115,6 @@ public final class ScratchService {
         sendState(player, pos, table);
     }
 
-    /** Takes one ticket off the stack and locks its result. */
     private static boolean startRound(ServerPlayer player, ScratchTableBlockEntity table) {
         if (table.stock <= 0) return false;
         LotteryData data = LotteryData.get(player.server);
@@ -129,18 +125,28 @@ public final class ScratchService {
         }
         table.stock--;
         RandomSource random = player.getRandom();
-        int[] pity = {data.pity(player.getUUID(), type.id)};
-        List<Draw> draws = Roller.rollTicket(type, random, pity);
-        if (type.pityCount > 0) data.setPity(player.getUUID(), type.id, pity[0]);
+        PityState st = data.pityState(player.getUUID(), type.id);
+        PityEngine.RollOutcome outcome = PityEngine.rollWithDetails(type, random, st);
+        List<Draw> draws = outcome.draws();
+        if (type.usesPityState() || !st.isDefault()) {
+            data.setPityState(player.getUUID(), type.id, st);
+        }
 
         ScratchRound round = buildRound(type, draws, random, table.nextRoundId++);
+        round.michiMode = type.michiMode;
+        round.pityMask = outcome.pityMask();
+        round.upMask = outcome.upMask();
+        round.radianceMask = outcome.radianceMask();
+        round.fateMask = outcome.fateMask();
+        round.byproducts = new ArrayList<>(outcome.byproducts());
+
         type.scratched++;
-        List<Prize> prizes = round.prizes();
-        if (!prizes.isEmpty()) {
+        List<Prize> prizes = round.allPrizesWithByproducts();
+        if (!round.prizes().isEmpty()) {
             type.wins++;
             round.winId = recordWin(player, data, type, prizes, random);
             LotteryLog.log(player.server, "WIN", LotteryLog.who(player) + " type #" + type.id + " " + type.name
-                    + " -> " + round.winId + " " + LotteryLog.prizes(prizes) + " (" + draws.size() + " draws, pity " + pity[0] + ")");
+                    + " -> " + round.winId + " " + LotteryLog.prizes(prizes) + " (" + draws.size() + " draws, pity " + data.pity(player.getUUID(), type.id) + ")");
         } else {
             LotteryLog.log(player.server, "ROLL", LotteryLog.who(player) + " type #" + type.id + " " + type.name + " -> no prize");
         }
@@ -150,16 +156,13 @@ public final class ScratchService {
         return true;
     }
 
-    /**
-     * Wraps already-rolled draws into a round for the type's play style (board / reels), copying the style
-     * settings so later edits to the type never change it. Shared by the table and the gacha screen.
-     */
     public static ScratchRound buildRound(TicketType type, List<Draw> draws, RandomSource random, int roundId) {
         ScratchRound round = new ScratchRound();
         round.roundId = roundId;
         round.typeId = type.id;
         round.typeName = type.name;
         round.style = type.playStyle().id;
+        round.wishAnim = type.wishAnimStyle().resolve(random).id;
         round.cols = type.cols;
         round.rows = type.rows;
         round.cardCols = type.cardCols;
@@ -185,7 +188,6 @@ public final class ScratchService {
         return round;
     }
 
-    /** Opens a ledger record for a winning ticket. @return its win id */
     static String recordWin(ServerPlayer player, LotteryData data, TicketType type, List<Prize> prizes, RandomSource random) {
         WinRecord rec = new WinRecord();
         rec.winId = data.newWinId(type.id, random);
@@ -199,7 +201,6 @@ public final class ScratchService {
         return rec.winId;
     }
 
-    /** Client revealed some cells (only used to restore progress when the GUI is reopened). */
     public static void reveal(ServerPlayer player, BlockPos pos, int roundId, long mask) {
         ScratchTableBlockEntity table = tableFor(player, pos);
         if (table == null || table.round == null || table.round.roundId != roundId) return;
@@ -207,7 +208,6 @@ public final class ScratchService {
         table.setChanged();
     }
 
-    /** "谢谢参与" / "恭喜中奖" (optionally followed by "再来一张"). Idempotent through roundId. */
     public static void finish(ServerPlayer player, BlockPos pos, int roundId, boolean next) {
         ScratchTableBlockEntity table = tableFor(player, pos);
         if (table == null || table.round == null || table.round.roundId != roundId) return;
@@ -215,8 +215,8 @@ public final class ScratchService {
         table.round = null;
         if (round.won()) {
             ItemHandlerHelper.giveItemToPlayer(player, winningTicket(round, table.ownerName));
-            player.displayClientMessage(Component.translatable("message.lottery.table.got_winning_ticket", Prize.summary(round.prizes()))
-                    .withStyle(ChatFormatting.GOLD), false);
+            player.displayClientMessage(Component.translatable("message.lottery.table.got_winning_ticket",
+                    Prize.summary(round.allPrizesWithByproducts())).withStyle(ChatFormatting.GOLD), false);
         }
         table.changed();
         if (next && table.stock > 0 && startRound(player, table)) {
@@ -227,7 +227,8 @@ public final class ScratchService {
     }
 
     public static ItemStack winningTicket(ScratchRound round, String winner) {
-        return WinningTicketItem.create(new WinTicketData(round.winId, round.typeId, round.typeName, winner, Prize.summary(round.prizes())));
+        return WinningTicketItem.create(new WinTicketData(round.winId, round.typeId, round.typeName, winner,
+                Prize.summary(round.allPrizesWithByproducts())));
     }
 
     private static void sendState(ServerPlayer player, BlockPos pos, ScratchTableBlockEntity table) {

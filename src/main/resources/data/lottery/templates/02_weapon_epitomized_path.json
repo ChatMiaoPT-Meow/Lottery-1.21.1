@@ -1,0 +1,195 @@
+{
+  "schema": "lottery_michi_template_v1",
+  "name": "神铸赋形·双神兵池",
+  "wishAnim": "vault_reel",
+  "autoVoucherName": "纠缠祈愿券",
+  "autoVoucherColor": "#E87AC8",
+  "costSingle": 1,
+  "multiCount": 10,
+  "costMulti": 10,
+  "rates": {
+    "tier5_bp": 70,
+    "tier4_bp": 600,
+    "tier3_bp": 9330,
+    "empty_bp": 0
+  },
+  "michiRules": {
+    "hard5": 80,
+    "soft5Start": 63,
+    "soft5StepBp": 700,
+    "up5Enabled": true,
+    "up5RateBp": 7500,
+    "hard4": 10,
+    "soft4Start": 9,
+    "soft4StepBp": 5400,
+    "up4Enabled": true,
+    "up4RateBp": 7500,
+    "guaranteeTier": 3,
+    "capturingRadiance": false,
+    "epitomizedPath": true,
+    "maxFatePoints": 1,
+    "maxPullsPerPlayer": 0
+  },
+  "byproducts": {
+    "enabled": true,
+    "stardustItem": {
+      "id": "minecraft:amethyst_shard",
+      "customName": "无主的星尘",
+      "glint": true
+    },
+    "stardustCount": 15,
+    "starglitterItem": {
+      "id": "minecraft:echo_shard",
+      "customName": "无主的星辉",
+      "glint": true
+    },
+    "starglitterTier3Count": 2,
+    "starglitterTier4Count": 10
+  },
+  "buckets": {
+    "star5_up": [
+      {
+        "id": "minecraft:mace",
+        "customName": "★5 赤月之形·破界重锤 [UP]",
+        "glint": true,
+        "weight": 50,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:trident",
+        "customName": "★5 雾切之回光·雷鸣戟 [UP]",
+        "glint": true,
+        "weight": 50,
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "star5_standard": [
+      {
+        "id": "minecraft:netherite_sword",
+        "customName": "★5 风鹰圣剑",
+        "glint": true,
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:netherite_axe",
+        "customName": "★5 狼的末路巨斧",
+        "glint": true,
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:bow",
+        "customName": "★5 阿莫斯之弓",
+        "glint": true,
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:crossbow",
+        "customName": "★5 天空之翼重弩",
+        "glint": true,
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "star4_up": [
+      {
+        "id": "minecraft:diamond_sword",
+        "customName": "★4 祭礼长剑 [UP]",
+        "glint": true,
+        "weight": 20,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:diamond_pickaxe",
+        "customName": "★4 西风秘镐 [UP]",
+        "glint": true,
+        "weight": 20,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:shield",
+        "customName": "★4 钟剑坚盾 [UP]",
+        "glint": true,
+        "weight": 20,
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "star4_standard": [
+      {
+        "id": "minecraft:iron_sword",
+        "customName": "★4 匣里龙吟胚",
+        "weight": 25,
+        "min": 1,
+        "max": 1
+      },
+      {
+        "id": "minecraft:diamond",
+        "customName": "★4 精锻魔矿晶簇",
+        "weight": 25,
+        "min": 4,
+        "max": 6
+      },
+      {
+        "id": "minecraft:experience_bottle",
+        "customName": "★4 祝圣附魔灵液",
+        "weight": 25,
+        "min": 8,
+        "max": 16
+      }
+    ],
+    "star3_base": [
+      {
+        "id": "minecraft:iron_ingot",
+        "customName": "★3 精锻良铁锭",
+        "weight": 25,
+        "min": 4,
+        "max": 8
+      },
+      {
+        "id": "minecraft:gold_ingot",
+        "customName": "★3 摩拉金铸锭",
+        "weight": 20,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:lapis_lazuli",
+        "customName": "★3 讨龙英杰青金",
+        "weight": 20,
+        "min": 6,
+        "max": 12
+      },
+      {
+        "id": "minecraft:experience_bottle",
+        "customName": "★3 流浪者的经验瓶",
+        "weight": 20,
+        "min": 3,
+        "max": 6
+      },
+      {
+        "id": "minecraft:cooked_beef",
+        "customName": "★3 甜甜花酿烤肉",
+        "weight": 15,
+        "min": 6,
+        "max": 10
+      }
+    ]
+  },
+  "shopBridge": {
+    "payMode": 1,
+    "unitPrice": 160,
+    "costSingle": 160,
+    "costMulti": 1600
+  }
+}

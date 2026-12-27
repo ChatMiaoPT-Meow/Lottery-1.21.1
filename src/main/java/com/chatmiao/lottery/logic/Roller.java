@@ -1,6 +1,7 @@
 package com.chatmiao.lottery.logic;
 
 import com.chatmiao.lottery.data.Draw;
+import com.chatmiao.lottery.data.PityState;
 import com.chatmiao.lottery.data.Prize;
 import com.chatmiao.lottery.data.TicketType;
 import com.chatmiao.lottery.data.Tier;
@@ -32,7 +33,7 @@ public final class Roller {
             long total = 0;
             for (TicketType.Pool p : type.pools) if (p.usable() && p.tier >= minTier) total += p.weight;
             if (total > 0) {
-                long r = nextLong(random, total);
+                long r = nextLongBounded(random, total);
                 for (TicketType.Pool p : type.pools) {
                     if (!p.usable() || p.tier < minTier) continue;
                     if (r < p.weight) return new Draw(rollInPool(p, random), p.tier);
@@ -42,7 +43,7 @@ public final class Roller {
         }
         long total = type.totalWeight();
         if (total <= 0) return Draw.EMPTY;
-        long r = nextLong(random, total);
+        long r = nextLongBounded(random, total);
         r -= Math.max(0, type.emptyWeight);
         if (r < 0) return Draw.EMPTY;
         for (TicketType.Pool pool : type.pools) {
@@ -54,36 +55,32 @@ public final class Roller {
     }
 
     /**
-     * All draws of one ticket, applying the pity rules.
+     * All draws of one ticket, applying legacy or Michi multi-track pity rules.
      *
-     * @param pity in/out: draws in a row (for this player and type) without a prize of tier >= pityTier
+     * @param pity in/out: draws in a row (for this player and type) without a prize of the primary pity tier
      */
     public static List<Draw> rollTicket(TicketType type, RandomSource random, int[] pity) {
-        int n = Math.max(1, Math.min(type.draws, type.maxDraws()));
-        boolean pityOn = type.pityCount > 0 && type.hasTierAtLeast(type.pityTier);
-        List<Draw> out = new ArrayList<>(n);
-        for (int i = 0; i < n; i++) {
-            boolean force = pityOn && pity[0] >= type.pityCount - 1;
-            Draw d = rollDraw(type, random, force ? type.pityTier : -1);
-            if (pityOn) pity[0] = d.won() && d.tier() >= type.pityTier ? 0 : pity[0] + 1;
-            out.add(d);
+        PityState state = new PityState();
+        int primary = type.primaryTrackIndex();
+        if (primary >= 0 && pity != null && pity.length > 0) {
+            state.setCount(primary, pity[0]);
         }
-        int g = type.guaranteeTier;
-        if (g >= 0 && n > 1 && type.hasTierAtLeast(g)) {
-            boolean has = false;
-            for (Draw d : out) if (d.won() && d.tier() >= g) has = true;
-            if (!has) {
-                // replace a random draw so the guaranteed prize doesn't always sit in the last slot
-                Draw forced = rollDraw(type, random, g);
-                out.set(random.nextInt(n), forced);
-                if (pityOn && forced.tier() >= type.pityTier) pity[0] = 0;
-            }
+        List<Draw> out = PityEngine.rollWithDetails(type, random, state).draws();
+        if (primary >= 0 && pity != null && pity.length > 0) {
+            pity[0] = state.count(primary);
         }
         return out;
     }
 
-    private static Prize rollInPool(TicketType.Pool pool, RandomSource random) {
-        long r = nextLong(random, pool.totalItemWeight());
+    /** All draws of one ticket using full Michi {@link PityState}. */
+    public static List<Draw> rollTicket(TicketType type, RandomSource random, PityState state) {
+        return PityEngine.rollWithDetails(type, random, state).draws();
+    }
+
+    static Prize rollInPool(TicketType.Pool pool, RandomSource random) {
+        long total = pool.totalItemWeight();
+        if (total <= 0) return null;
+        long r = nextLongBounded(random, total);
         for (TicketType.PoolItem it : pool.items) {
             if (!it.usable()) continue;
             if (r < it.weight) {
@@ -95,20 +92,13 @@ public final class Roller {
         return null;
     }
 
-    private static long nextLong(RandomSource random, long bound) {
+    static long nextLongBounded(RandomSource random, long bound) {
         if (bound <= Integer.MAX_VALUE) return random.nextInt((int) bound);
         return Math.floorMod(random.nextLong(), bound);
     }
 
     // ------------------------------------------------------------------ MATCH board
 
-    /**
-     * Number-match board. {@code winCount} distinct winning numbers; {@code cells} player numbers, distinct from
-     * each other and from the winning numbers. Then every winning draw takes its own cell and replaces it with
-     * one of the winning numbers. So a cell matches a winning number exactly when it carries a prize.
-     *
-     * @param range numbers come from 1..range, must be >= winCount + cells
-     */
     public static Board buildBoard(RandomSource random, int range, int winCount, int cells, List<Draw> draws) {
         List<Integer> pool = new ArrayList<>();
         for (int i = 1; i <= Math.max(range, winCount + cells); i++) pool.add(i);
@@ -131,15 +121,10 @@ public final class Roller {
         return new Board(winning, board, hits);
     }
 
-    /** @param hitCells per draw: the board cell carrying its prize, or -1 when the draw lost */
     public record Board(int[] winning, int[] board, int[] hitCells) {}
 
     // ------------------------------------------------------------------ CASE reels
 
-    /**
-     * Reel strips for the case-opening style. Decoy tiles are drawn from the real pools (weighted, so rare
-     * items show up rarely) with some "谢谢参与" tiles mixed in; tile {@link #REEL_STOP} is the real result.
-     */
     public static Reels buildReels(TicketType type, RandomSource random, int reelCount) {
         List<ItemStack> palette = new ArrayList<>();
         List<Integer> tiers = new ArrayList<>();
@@ -177,7 +162,6 @@ public final class Roller {
 
     public record Reels(List<ItemStack> palette, int[] paletteTier, int[][] reels) {}
 
-    /** Display tier of a palette entry (defensive against bad indices). */
     public static int paletteTier(int[] tiers, int index) {
         return index >= 0 && index < tiers.length ? tiers[index] : Tier.NONE;
     }

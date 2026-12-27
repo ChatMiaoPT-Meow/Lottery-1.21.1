@@ -1,6 +1,10 @@
 package com.chatmiao.lottery.client;
 
+import com.chatmiao.lottery.client.shop.ShopClientCompat;
+import com.chatmiao.lottery.data.PlayStyle;
 import com.chatmiao.lottery.data.TicketNames;
+import com.chatmiao.lottery.data.VoucherNames;
+import com.chatmiao.lottery.data.WishAnimStyle;
 import com.chatmiao.lottery.network.Payloads;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -21,6 +25,15 @@ public final class ClientBridge {
         }
     }
 
+    public static void openMichiConfig(Payloads.OpenMichiConfig p) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof RewardConfiguratorScreen screen) {
+            screen.update(p);
+        } else {
+            mc.setScreen(new RewardConfiguratorScreen(p));
+        }
+    }
+
     public static void openMenu(Payloads.OpenMenu p) {
         Minecraft.getInstance().setScreen(new TerminalMenuScreen(p));
     }
@@ -37,10 +50,10 @@ public final class ClientBridge {
     public static void scratchState(Payloads.ScratchState p) {
         Minecraft mc = Minecraft.getInstance();
         if (p.round() == null) {
-            if (mc.screen instanceof PlayScreen screen && screen.pos().equals(p.pos())) screen.onClose();
+            if (mc.screen instanceof RoundScreen screen && screen.pos().equals(p.pos())) screen.onClose();
             return;
         }
-        if (mc.screen instanceof PlayScreen screen && screen.accepts(p)) {
+        if (mc.screen instanceof RoundScreen screen && screen.accepts(p)) {
             screen.setState(p);
         } else {
             mc.setScreen(PlayScreen.create(p));
@@ -48,7 +61,7 @@ public final class ClientBridge {
     }
 
     public static void syncVouchers(Payloads.SyncVouchers p) {
-        com.chatmiao.lottery.data.VoucherNames.replaceAll(p.info());
+        VoucherNames.replaceAll(p.info());
     }
 
     public static void openVouchers(Payloads.OpenVouchers p) {
@@ -61,9 +74,12 @@ public final class ClientBridge {
     }
 
     public static void openHub(Payloads.OpenHub p) {
+        GachaClientState.updateHub(p);
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof GachaScreen screen) {
             screen.update(p);
+        } else if (ShopClientCompat.isShopHostScreen(mc.screen)) {
+            // Stay inside Module-Shop's ShopScreen: GachaAddonPage reads live GachaClientState in place!
         } else {
             mc.setScreen(new GachaScreen(p));
         }
@@ -72,9 +88,17 @@ public final class ClientBridge {
     public static void hubState(Payloads.HubState p) {
         Minecraft mc = Minecraft.getInstance();
         if (p.round().revealedMask == 0) {
-            // a fresh pull (or one closed before anything was revealed): play the summon first
-            mc.setScreen(new SummonScreen(p));
-        } else if (mc.screen instanceof PlayScreen screen && screen.accepts(p)) {
+            WishAnimStyle anim = WishAnimStyle.byId(p.round().wishAnim);
+            if (p.round().playStyle() == PlayStyle.MATCH) {
+                mc.setScreen(PlayScreen.create(p));
+            } else if (anim == WishAnimStyle.RUNE_SEAL) {
+                mc.setScreen(new SummonScreen(p));
+            } else {
+                // CARD_DEAL -> CardScreen (deck dealing + charge pillars + MythicScreen cutaway)
+                // VAULT_REEL -> CaseScreen (shaking chest + 10 reels + rare crawl + MythicScreen cutaway)
+                mc.setScreen(PlayScreen.create(p));
+            }
+        } else if (mc.screen instanceof RoundScreen screen && screen.accepts(p)) {
             screen.setState(p);
         } else {
             mc.setScreen(PlayScreen.create(p));
@@ -82,7 +106,10 @@ public final class ClientBridge {
     }
 
     public static void hubHistory(Payloads.HubHistory p) {
-        if (Minecraft.getInstance().screen instanceof GachaScreen screen) screen.setHistory(p.records());
+        GachaClientState.updateHistory(p.records());
+        if (Minecraft.getInstance().screen instanceof GachaScreen screen) {
+            screen.setHistory(p.records());
+        }
     }
 
     public static void openRedeem(Payloads.OpenRedeem p) {

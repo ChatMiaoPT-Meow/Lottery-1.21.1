@@ -799,6 +799,357 @@ public class LotteryGameTests {
         });
     }
 
+
+    // ------------------------------------------------------------------ Michi (米池) Engine & Configurator GameTests
+
+    /** Character banner (0.6% base, 74 soft +6%, 90 hard; 5.1% 4★, 10 hard): verifies ~1.60% consolidated 5★ & strict ceilings. */
+    @GameTest(template = "empty")
+    public static void michiDualTrackAndSoftPity(GameTestHelper h) {
+        LotteryData data = LotteryData.get(h.getLevel().getServer());
+        com.chatmiao.lottery.data.MichiConfig cfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(
+                com.chatmiao.lottery.logic.MichiPresets.CHARACTER_LIMITED);
+        TicketType banner = cfg.applyToServer(data);
+        h.assertTrue(banner.consolidatedRates.length == 2, "must cache consolidated rates for both 4★ and 5★ tracks");
+        assertNear(h, "consolidated 5★", banner.consolidatedRates[1], 0.016);
+
+        RandomSource rnd = RandomSource.create(202611);
+        com.chatmiao.lottery.data.PityState st = new com.chatmiao.lottery.data.PityState();
+        int pulls = 120_000, star5 = 0, star4 = 0, since5 = 0, since4 = 0;
+        TicketType single = banner.copy();
+        single.draws = 1;
+        for (int i = 0; i < pulls; i++) {
+            Draw d = com.chatmiao.lottery.logic.PityEngine.rollWithDetails(single, rnd, st).draws().get(0);
+            if (d.tier() >= 4) {
+                star5++;
+                since5 = 0;
+                since4 = 0;
+                h.assertTrue(st.count(0) == 0 && st.count(1) == 0, "5★ hit must clear both 4★ and 5★ pity counters");
+            } else if (d.tier() == 3) {
+                star4++;
+                since4 = 0;
+                since5++;
+                h.assertTrue(st.count(0) == 0 && st.count(1) == since5, "4★ hit clears minor track only");
+            } else {
+                since4++;
+                since5++;
+            }
+            h.assertTrue(since4 < 10, "4★ hard pity breached: " + since4);
+            h.assertTrue(since5 < 90, "5★ hard pity breached: " + since5);
+        }
+        assertNear(h, "5★ empirical consolidated", star5 / (double) pulls, 0.016);
+        h.assertTrue(star4 / (double) pulls > 0.115 && star4 / (double) pulls < 0.145, "4★ empirical rate in Michi band");
+        h.succeed();
+    }
+
+    /** 50/50 UP guarantee + Capturing Radiance (捕获明光): never two off-banner 5★ in a row; never 4 lost 50/50s in a row; ~55% 50/50 win rate. */
+    @GameTest(template = "empty")
+    public static void michiUpAndCapturingRadiance(GameTestHelper h) {
+        LotteryData data = LotteryData.get(h.getLevel().getServer());
+        com.chatmiao.lottery.data.MichiConfig cfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(
+                com.chatmiao.lottery.logic.MichiPresets.CHARACTER_LIMITED);
+        TicketType banner = cfg.applyToServer(data);
+        TicketType single = banner.copy();
+        single.draws = 1;
+
+        RandomSource rnd = RandomSource.create(999);
+        com.chatmiao.lottery.data.PityState st = new com.chatmiao.lottery.data.PityState();
+        int fiftyChecks = 0, fiftyWins = 0, consecFiftyLosses = 0, radianceTriggers = 0;
+        boolean prevOffBanner = false;
+
+        for (int i = 0; i < 250_000; i++) {
+            boolean wasPending = st.pending(1);
+            var out = com.chatmiao.lottery.logic.PityEngine.rollWithDetails(single, rnd, st);
+            Draw d = out.draws().get(0);
+            if (d.tier() < 4) continue;
+            boolean wonUp = (out.upMask() & 1L) != 0;
+            boolean rad = (out.radianceMask() & 1L) != 0;
+            if (rad) radianceTriggers++;
+            if (prevOffBanner) {
+                h.assertTrue(wonUp && wasPending, "after an off-banner 5★, next 5★ MUST be guaranteed UP");
+            }
+            if (!wasPending) {
+                fiftyChecks++;
+                if (wonUp) {
+                    fiftyWins++;
+                    consecFiftyLosses = 0;
+                } else {
+                    consecFiftyLosses++;
+                    h.assertTrue(consecFiftyLosses <= 3, "Capturing Radiance must prevent >3 consecutive 50/50 losses");
+                }
+            }
+            prevOffBanner = !wonUp;
+        }
+        h.assertTrue(radianceTriggers > 0, "Capturing Radiance must trigger across large sample");
+        double winRate = fiftyWins / (double) Math.max(1, fiftyChecks);
+        h.assertTrue(Math.abs(winRate - 0.55) < 0.025, "50/50 consolidated win rate with Capturing Radiance should be ~55%, got " + winRate);
+        h.succeed();
+    }
+
+    /** Epitomized Path (神铸定轨 1 Fate Point) + Beginner 20-pull cap + MichiConfig JSON round-trip. */
+    @GameTest(template = "empty")
+    public static void michiEpitomizedPathAndBeginnerCap(GameTestHelper h) {
+        LotteryData data = LotteryData.get(h.getLevel().getServer());
+        com.chatmiao.lottery.data.MichiConfig wepCfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(
+                com.chatmiao.lottery.logic.MichiPresets.WEAPON_EPITOME);
+        TicketType wepBanner = wepCfg.applyToServer(data);
+        ServerPlayer player = player(h);
+        player.getInventory().add(com.chatmiao.lottery.item.VoucherItem.create(wepBanner.voucherId, 500));
+
+        // Chart course to target #0 (Mace)
+        com.chatmiao.lottery.logic.HubService.chartCourse(player, wepBanner.id, 0);
+        h.assertTrue(data.pityState(player.getUUID(), wepBanner.id).fateTargetIndex == 0, "charted target 0");
+
+        int nonTargetFiveStarsInARow = 0;
+        RandomSource rnd = RandomSource.create(77);
+        com.chatmiao.lottery.data.PityState st = data.pityState(player.getUUID(), wepBanner.id);
+        TicketType singleWep = wepBanner.copy();
+        singleWep.draws = 1;
+        for (int i = 0; i < 40_000; i++) {
+            var out = com.chatmiao.lottery.logic.PityEngine.rollWithDetails(singleWep, rnd, st);
+            Draw d = out.draws().get(0);
+            if (d.tier() < 4) continue;
+            if (d.prize().item().is(Items.MACE)) {
+                nonTargetFiveStarsInARow = 0;
+                h.assertTrue(st.fatePoints == 0, "hitting charted weapon resets Fate Points to 0");
+            } else {
+                nonTargetFiveStarsInARow++;
+                h.assertTrue(nonTargetFiveStarsInARow <= 1, "with maxFatePoints=1, at most 1 non-target 5★ before guaranteed target");
+                h.assertTrue(st.fatePoints == 1, "missing charted weapon grants 1 Fate Point");
+            }
+        }
+
+        // Beginner banner 20-pull cap
+        com.chatmiao.lottery.data.MichiConfig begCfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(
+                com.chatmiao.lottery.logic.MichiPresets.BEGINNER_DISCOUNT);
+        TicketType begBanner = begCfg.applyToServer(data);
+        player.getInventory().add(com.chatmiao.lottery.item.VoucherItem.create(begBanner.voucherId, 30));
+
+        com.chatmiao.lottery.logic.HubService.pull(player, begBanner.id, true);
+        com.chatmiao.lottery.logic.HubService.finish(player, data.session(player.getUUID()).round.roundId, false);
+        com.chatmiao.lottery.logic.HubService.pull(player, begBanner.id, true);
+        com.chatmiao.lottery.logic.HubService.finish(player, data.session(player.getUUID()).round.roundId, false);
+        h.assertTrue(data.pityState(player.getUUID(), begBanner.id).totalPulls == 20, "2 ten-pulls = 20 pulls");
+
+        // 21st pull must be rejected without charging vouchers
+        int vouchersBefore = countVouchers(player, begBanner.voucherId);
+        com.chatmiao.lottery.logic.HubService.pull(player, begBanner.id, false);
+        h.assertTrue(data.session(player.getUUID()) == null && countVouchers(player, begBanner.voucherId) == vouchersBefore,
+                "21st pull on 20-cap Beginner Wish must be blocked");
+
+        // JSON template export/import round-trip
+        var json = wepCfg.toJson(h.getLevel().registryAccess());
+        var parsed = com.chatmiao.lottery.data.MichiConfig.fromJson(json, h.getLevel().registryAccess());
+        h.assertTrue(parsed.hard5 == 80 && parsed.soft5Start == 63 && parsed.epitomizedPath
+                && parsed.bucket(com.chatmiao.lottery.data.MichiConfig.B_5_UP).size() == 2, "JSON template round-trip");
+        h.succeed();
+    }
+
+    /**
+     * Module-Shop optional soft-dependency bridge:
+     * 1) Standalone purity when unloaded;
+     * 2) Shortfall star-coin top-up confirmation + atomic deduction;
+     * 3) Insufficient funds rollback (zero vouchers lost);
+     * 4) Auto Mall shelf unit-price resolution (shopUnitPrice = 0);
+     * 5) Direct star-coin pull mode (no physical voucher needed when shop loaded; safe fallback when unloaded);
+     * 6) Full-inventory automatic mailbox routing + mailbox-full ground-drop safety net.
+     */
+    @GameTest(template = "empty")
+    public static void moduleShopSoftBridge(GameTestHelper h) {
+        LotteryData data = LotteryData.get(h.getLevel().getServer());
+        ServerPlayer player = player(h);
+
+        final long[] mockBalance = {2000L};
+        final boolean[] rejectMailbox = {false};
+        final List<List<ItemStack>> sentMails = new java.util.ArrayList<>();
+        final List<String> ledgerReasons = new java.util.ArrayList<>();
+
+        com.chatmiao.lottery.compat.ShopCompat.Backend mockShop = new com.chatmiao.lottery.compat.ShopCompat.Backend() {
+            @Override
+            public long balance(java.util.UUID playerUuid) {
+                return mockBalance[0];
+            }
+
+            @Override
+            public String currencyName(java.util.UUID playerUuid) {
+                return "原石";
+            }
+
+            @Override
+            public int unclaimedMail(java.util.UUID playerUuid) {
+                return sentMails.size();
+            }
+
+            @Override
+            public long mallVoucherUnitPrice(int voucherId) {
+                return 160L;
+            }
+
+            @Override
+            public com.chatmiao.lottery.compat.ShopCompat.PayResult takeCurrency(java.util.UUID playerUuid, long amount, String reason) {
+                if (mockBalance[0] < amount) {
+                    return new com.chatmiao.lottery.compat.ShopCompat.PayResult(false, "message.lottery.shop.not_enough_coins", "insufficient");
+                }
+                mockBalance[0] -= amount;
+                ledgerReasons.add(reason + ":" + amount);
+                return com.chatmiao.lottery.compat.ShopCompat.PayResult.success();
+            }
+
+            @Override
+            public com.chatmiao.lottery.compat.ShopCompat.MailResult sendItemMail(java.util.UUID playerUuid, String title, String body, List<ItemStack> items) {
+                if (rejectMailbox[0]) {
+                    return new com.chatmiao.lottery.compat.ShopCompat.MailResult(false, "", "MAILBOX_FULL");
+                }
+                sentMails.add(new java.util.ArrayList<>(items));
+                return com.chatmiao.lottery.compat.ShopCompat.MailResult.success("MAIL-" + sentMails.size());
+            }
+        };
+
+        try {
+            com.chatmiao.lottery.compat.ShopCompat.setTestBackend(null);
+            h.assertTrue(!com.chatmiao.lottery.compat.ShopCompat.isLoaded(), "standalone when module_shop is absent");
+
+            com.chatmiao.lottery.data.MichiConfig cfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(
+                    com.chatmiao.lottery.logic.MichiPresets.CHARACTER_LIMITED);
+            cfg.shopPayMode = TicketType.SHOP_PAY_TOPUP;
+            cfg.shopUnitPrice = 160;
+            TicketType banner = cfg.applyToServer(data);
+
+            // Give 7 vouchers (shortfall = 3 for a 10-pull). Standalone mode must reject even if allowShopPay=true.
+            player.getInventory().clearContent();
+            player.getInventory().add(com.chatmiao.lottery.item.VoucherItem.create(banner.voucherId, 7));
+            com.chatmiao.lottery.logic.HubService.pull(player, banner.id, true, true);
+            h.assertTrue(data.session(player.getUUID()) == null && countVouchers(player, banner.voucherId) == 7,
+                    "standalone mode must not top up or consume partial vouchers");
+
+            // Activate mock Module-Shop bridge
+            com.chatmiao.lottery.compat.ShopCompat.setTestBackend(mockShop);
+            h.assertTrue(com.chatmiao.lottery.compat.ShopCompat.isLoaded(), "bridge active with mock shop");
+            h.assertTrue("原石".equals(com.chatmiao.lottery.compat.ShopCompat.currencyName(player.getUUID())), "custom currency name");
+
+            // Unconfirmed pull (allowShopPay=false) must NOT spend coins or vouchers
+            com.chatmiao.lottery.logic.HubService.pull(player, banner.id, true, false);
+            h.assertTrue(data.session(player.getUUID()) == null && mockBalance[0] == 2000L && countVouchers(player, banner.voucherId) == 7,
+                    "unconfirmed shortfall pull must not deduct currency");
+
+            // Confirmed shortfall pull: spends 7 physical vouchers + 3 * 160 = 480 原石 -> remaining 1520
+            com.chatmiao.lottery.logic.HubService.pull(player, banner.id, true, true);
+            h.assertTrue(data.session(player.getUUID()) != null, "confirmed top-up pull starts session");
+            h.assertTrue(countVouchers(player, banner.voucherId) == 0 && mockBalance[0] == 1520L,
+                    "expected 0 vouchers and 1520 balance, got bal=" + mockBalance[0]);
+
+            // Fill all 36 main inventory slots with dirt to verify full-inventory mailbox fallback!
+            for (int slot = 0; slot < player.getInventory().items.size(); slot++) {
+                player.getInventory().items.set(slot, new ItemStack(Items.DIRT, 64));
+            }
+            com.chatmiao.lottery.logic.HubService.finish(player, data.session(player.getUUID()).round.roundId, false, false);
+            h.assertTrue(sentMails.size() == 1 && !sentMails.get(0).isEmpty(),
+                    "full-inventory prizes + byproducts must be routed to Module-Shop mailbox");
+
+            // Insufficient funds atomicity: give 2 vouchers (missing 8 -> 1280 needed), set balance to 500
+            player.getInventory().clearContent();
+            player.getInventory().add(com.chatmiao.lottery.item.VoucherItem.create(banner.voucherId, 2));
+            mockBalance[0] = 500L;
+            com.chatmiao.lottery.logic.HubService.pull(player, banner.id, true, true);
+            h.assertTrue(data.session(player.getUUID()) == null && mockBalance[0] == 500L && countVouchers(player, banner.voucherId) == 2,
+                    "failed currency deduction must leave existing physical vouchers untouched");
+
+            // Auto Mall price lookup when shopUnitPrice == 0
+            banner.shopUnitPrice = 0;
+            h.assertTrue(com.chatmiao.lottery.compat.ShopCompat.resolveVoucherUnitPrice(banner) == 160L,
+                    "shopUnitPrice=0 must resolve unit price from Module-Shop Mall");
+
+            // Direct Star-Coin mode (no voucher required when shop is loaded)
+            TicketType directBanner = banner.copy();
+            directBanner.id = 0;
+            directBanner.name = "原石直抽池";
+            directBanner.voucherId = 0;
+            directBanner.shopPayMode = TicketType.SHOP_PAY_DIRECT;
+            directBanner.shopCostSingle = 160;
+            directBanner.shopCostMulti = 1280;
+            directBanner = data.saveType(directBanner);
+            long now = System.currentTimeMillis();
+            java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+            h.assertTrue(directBanner.hubStatus(now, zone, false, true) == TicketType.HubStatus.OPEN,
+                    "direct currency banner opens without physical voucher when shop is loaded");
+            h.assertTrue(directBanner.hubStatus(now, zone, false, false) == TicketType.HubStatus.NO_VOUCHER,
+                    "direct currency banner without fallback voucher closes cleanly when shop is absent");
+
+            player.getInventory().clearContent();
+            mockBalance[0] = 1500L;
+            com.chatmiao.lottery.logic.HubService.pull(player, directBanner.id, true, true);
+            h.assertTrue(data.session(player.getUUID()) != null && mockBalance[0] == 220L,
+                    "direct 10-pull must deduct 1280 currency, leaving 220");
+
+            // Mailbox-full safety fallback: when mailbox rejects with MAILBOX_FULL, items must drop safely in world
+            for (int slot = 0; slot < player.getInventory().items.size(); slot++) {
+                player.getInventory().items.set(slot, new ItemStack(Items.COBBLESTONE, 64));
+            }
+            rejectMailbox[0] = true;
+            com.chatmiao.lottery.logic.HubService.finish(player, data.session(player.getUUID()).round.roundId, false, false);
+            h.assertTrue(sentMails.size() == 1, "rejected mail must not be recorded as sent");
+        } finally {
+            com.chatmiao.lottery.compat.ShopCompat.setTestBackend(null);
+        }
+        h.succeed();
+    }
+
+
+    @GameTest(template = "empty")
+    public static void michiWishAnimAndRandomPoolTest(GameTestHelper h) {
+        LotteryData data = LotteryData.get(h.getLevel().getServer());
+        ServerPlayer player = player(h);
+
+        // 1. Per-pool animation assignment & JSON round-trip
+        com.chatmiao.lottery.data.MichiConfig cfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(
+                com.chatmiao.lottery.logic.MichiPresets.STANDARD_PERMANENT);
+        h.assertTrue(cfg.wishAnim == com.chatmiao.lottery.data.WishAnimStyle.RANDOM.id,
+                "Standard preset should default to RANDOM wish animation");
+
+        var json = cfg.toJson(h.getLevel().registryAccess());
+        h.assertTrue("random".equals(json.get("wishAnim").getAsString()), "JSON export must persist wishAnim slug");
+        com.chatmiao.lottery.data.MichiConfig parsed = com.chatmiao.lottery.data.MichiConfig.fromJson(json, h.getLevel().registryAccess());
+        h.assertTrue(parsed.wishAnim == com.chatmiao.lottery.data.WishAnimStyle.RANDOM.id, "JSON import must restore RANDOM wishAnim");
+
+        TicketType randomPool = parsed.applyToServer(data);
+        h.assertTrue(randomPool.wishAnim == com.chatmiao.lottery.data.WishAnimStyle.RANDOM.id, "Saved TicketType must retain RANDOM wishAnim");
+
+        // 2. Pulling from a RANDOM pool must always resolve round.wishAnim to a concrete 0..2 ritual,
+        //    and whenever VAULT_REEL (2) is chosen, server must populate round.reels!
+        int seenMask = 0;
+        for (int attempt = 0; attempt < 24; attempt++) {
+            player.getInventory().clearContent();
+            player.getInventory().add(com.chatmiao.lottery.item.VoucherItem.create(randomPool.voucherId, 10));
+            com.chatmiao.lottery.logic.HubService.pull(player, randomPool.id, true, false);
+            var sess = data.session(player.getUUID());
+            h.assertTrue(sess != null, "Session must start on RANDOM pool pull");
+            int resolved = sess.round.wishAnim;
+            h.assertTrue(resolved >= 0 && resolved <= 2, "RANDOM must resolve to concrete animation 0..2, got " + resolved);
+            seenMask |= (1 << resolved);
+            if (resolved == com.chatmiao.lottery.data.WishAnimStyle.VAULT_REEL.id) {
+                h.assertTrue(sess.round.reels.length == 10, "VAULT_REEL resolution on RANDOM pool must build 10 server reels");
+            }
+            com.chatmiao.lottery.logic.HubService.finish(player, sess.round.roundId, false, false);
+        }
+        h.assertTrue(Integer.bitCount(seenMask) >= 2, "RANDOM mode across 24 pulls must sample multiple concrete rituals");
+
+        // 3. Player animOverride forcing VAULT_REEL on a RUNE_SEAL pool must also build valid server reels
+        com.chatmiao.lottery.data.MichiConfig runeCfg = com.chatmiao.lottery.logic.MichiPresets.buildFullTemplate(
+                com.chatmiao.lottery.logic.MichiPresets.CHARACTER_LIMITED);
+        TicketType runePool = runeCfg.applyToServer(data);
+        h.assertTrue(runePool.wishAnim == com.chatmiao.lottery.data.WishAnimStyle.RUNE_SEAL.id, "Character pool defaults to RUNE_SEAL");
+        player.getInventory().clearContent();
+        player.getInventory().add(com.chatmiao.lottery.item.VoucherItem.create(runePool.voucherId, 10));
+        com.chatmiao.lottery.logic.HubService.pull(
+                player, runePool.id, true, false, com.chatmiao.lottery.data.WishAnimStyle.VAULT_REEL.id);
+        var overrideSess = data.session(player.getUUID());
+        h.assertTrue(overrideSess != null
+                        && overrideSess.round.wishAnim == com.chatmiao.lottery.data.WishAnimStyle.VAULT_REEL.id
+                        && overrideSess.round.reels.length == 10,
+                "Player animOverride=VAULT_REEL on RUNE_SEAL pool must build 10 server reels");
+        com.chatmiao.lottery.logic.HubService.finish(player, overrideSess.round.roundId, false, false);
+        h.succeed();
+    }
+
     private static List<ItemStack> winningTickets(ServerPlayer p) {
         return p.getInventory().items.stream().filter(s -> WinningTicketItem.dataOf(s) != null).toList();
     }

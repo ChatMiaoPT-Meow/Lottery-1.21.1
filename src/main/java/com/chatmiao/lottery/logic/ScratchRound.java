@@ -4,6 +4,7 @@ import com.chatmiao.lottery.data.Draw;
 import com.chatmiao.lottery.data.PlayStyle;
 import com.chatmiao.lottery.data.Prize;
 import com.chatmiao.lottery.data.Tier;
+import com.chatmiao.lottery.data.WishAnimStyle;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
@@ -16,12 +17,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The ticket currently being played on a table. Created (and every draw locked) the moment the ticket is
- * taken off the table's stack; closing the GUI does not change it. The play-style settings are copied from
- * the type at that moment, so editing the type later never changes a ticket that is already out.
- * <p>
- * Reveal bits ({@link #revealedMask}):
- * MATCH: 0..winCount-1 = winning numbers, then one bit per grid cell. CASE: one per reel. CARDS: one per card.
+ * The ticket or gacha pull currently being played. Locked on the server at pull time; includes Michi metadata
+ * (UP hit mask, Capturing Radiance mask, Epitomized Path mask, and byproduct rewards) for wish animations.
  */
 public final class ScratchRound {
     public int roundId;
@@ -32,13 +29,22 @@ public final class ScratchRound {
     public int cols = 3, rows = 3, cardCols = 5, spinSeconds = 5;
     public boolean rareEffect = true;
 
+    /** Michi presentation mode & per-draw outcome bitmasks (bit i corresponds to draws.get(i)). */
+    public boolean michiMode = false;
+    /** Concrete resolved wish animation for this round (0=rune_seal, 1=card_deal, 2=vault_reel). */
+    public int wishAnim = WishAnimStyle.CARD_DEAL.id;
+    public long pityMask = 0L;
+    public long upMask = 0L;
+    public long radianceMask = 0L;
+    public long fateMask = 0L;
+    public List<Prize> byproducts = new ArrayList<>();
+
     /** One entry per draw. */
     public List<Draw> draws = new ArrayList<>();
 
     // MATCH
     public int[] winning = new int[0];
     public int[] board = new int[0];
-    /** Per draw: the board cell carrying its prize, or -1. */
     public int[] hitCells = new int[0];
 
     // CASE
@@ -64,7 +70,33 @@ public final class ScratchRound {
         return out;
     }
 
-    /** Number of reveal bits (always < 64). */
+    /** All prizes including Stardust / Starglitter byproducts. */
+    public List<Prize> allPrizesWithByproducts() {
+        List<Prize> out = prizes();
+        out.addAll(byproducts);
+        return out;
+    }
+
+    public boolean isPityHit(int index) {
+        return index >= 0 && index < 64 && (pityMask & (1L << index)) != 0;
+    }
+
+    public boolean isUpWon(int index) {
+        return index >= 0 && index < 64 && (upMask & (1L << index)) != 0;
+    }
+
+    public boolean isRadiance(int index) {
+        return index >= 0 && index < 64 && (radianceMask & (1L << index)) != 0;
+    }
+
+    public boolean isFate(int index) {
+        return index >= 0 && index < 64 && (fateMask & (1L << index)) != 0;
+    }
+
+    public boolean hasAnyRadiance() {
+        return radianceMask != 0L;
+    }
+
     public int cellCount() {
         return playStyle() == PlayStyle.MATCH ? winning.length + board.length : draws.size();
     }
@@ -74,7 +106,6 @@ public final class ScratchRound {
         return n >= 64 ? -1L : (1L << n) - 1;
     }
 
-    /** MATCH: draw index whose prize sits in board cell {@code cell}, or -1. */
     public int drawAtCell(int cell) {
         for (int d = 0; d < hitCells.length; d++) if (hitCells[d] == cell) return d;
         return -1;
@@ -90,6 +121,14 @@ public final class ScratchRound {
         buf.writeVarInt(cardCols);
         buf.writeVarInt(spinSeconds);
         buf.writeBoolean(rareEffect);
+        buf.writeBoolean(michiMode);
+        buf.writeVarInt(wishAnim);
+        buf.writeLong(pityMask);
+        buf.writeLong(upMask);
+        buf.writeLong(radianceMask);
+        buf.writeLong(fateMask);
+        buf.writeVarInt(byproducts.size());
+        for (Prize bp : byproducts) Prize.STREAM_CODEC.encode(buf, bp);
         buf.writeVarInt(draws.size());
         for (Draw d : draws) d.write(buf);
         buf.writeVarIntArray(winning);
@@ -115,6 +154,14 @@ public final class ScratchRound {
         r.cardCols = buf.readVarInt();
         r.spinSeconds = buf.readVarInt();
         r.rareEffect = buf.readBoolean();
+        r.michiMode = buf.readBoolean();
+        r.wishAnim = buf.readVarInt();
+        r.pityMask = buf.readLong();
+        r.upMask = buf.readLong();
+        r.radianceMask = buf.readLong();
+        r.fateMask = buf.readLong();
+        int bpCount = Math.min(buf.readVarInt(), 16);
+        for (int i = 0; i < bpCount; i++) r.byproducts.add(Prize.STREAM_CODEC.decode(buf));
         int n = Math.min(buf.readVarInt(), 64);
         for (int i = 0; i < n; i++) r.draws.add(Draw.read(buf));
         r.winning = buf.readVarIntArray(64);
@@ -133,7 +180,7 @@ public final class ScratchRound {
 
     private static void writeSigned(RegistryFriendlyByteBuf buf, int[] arr) {
         buf.writeVarInt(arr.length);
-        for (int v : arr) buf.writeVarInt(v + 2); // values are >= -2
+        for (int v : arr) buf.writeVarInt(v + 2);
     }
 
     private static int[] readSigned(RegistryFriendlyByteBuf buf, int max) {
@@ -155,6 +202,17 @@ public final class ScratchRound {
         tag.putInt("cardCols", cardCols);
         tag.putInt("spinSeconds", spinSeconds);
         tag.putBoolean("rareEffect", rareEffect);
+        if (michiMode) tag.putBoolean("michiMode", true);
+        tag.putInt("wishAnim", wishAnim);
+        if (pityMask != 0L) tag.putLong("pityMask", pityMask);
+        if (upMask != 0L) tag.putLong("upMask", upMask);
+        if (radianceMask != 0L) tag.putLong("radianceMask", radianceMask);
+        if (fateMask != 0L) tag.putLong("fateMask", fateMask);
+        if (!byproducts.isEmpty()) {
+            ListTag bpList = new ListTag();
+            for (Prize bp : byproducts) bpList.add(bp.save(provider));
+            tag.put("byproducts", bpList);
+        }
         ListTag drawList = new ListTag();
         for (Draw d : draws) drawList.add(d.save(provider));
         tag.put("draws", drawList);
@@ -182,7 +240,6 @@ public final class ScratchRound {
         r.winning = tag.getIntArray("winning");
         r.board = tag.getIntArray("board");
         if (!tag.contains("draws")) {
-            // a round saved before multi-draw tickets: classic 3×3 with one optional prize
             r.revealedMask = tag.getInt("revealed") & 0xFFFFFFFFL;
             int hit = tag.getInt("hitCell");
             if (tag.contains("prize")) {
@@ -201,6 +258,20 @@ public final class ScratchRound {
         r.cardCols = Math.max(1, tag.getInt("cardCols"));
         r.spinSeconds = Math.max(1, tag.getInt("spinSeconds"));
         r.rareEffect = tag.getBoolean("rareEffect");
+        r.michiMode = tag.getBoolean("michiMode");
+        r.wishAnim = tag.contains("wishAnim") ? tag.getInt("wishAnim")
+                : (r.style == PlayStyle.CASE.id ? WishAnimStyle.VAULT_REEL.id
+                : (r.michiMode ? WishAnimStyle.RUNE_SEAL.id : WishAnimStyle.CARD_DEAL.id));
+        r.pityMask = tag.getLong("pityMask");
+        r.upMask = tag.getLong("upMask");
+        r.radianceMask = tag.getLong("radianceMask");
+        r.fateMask = tag.getLong("fateMask");
+        if (tag.contains("byproducts", Tag.TAG_LIST)) {
+            for (Tag bpTag : tag.getList("byproducts", Tag.TAG_COMPOUND)) {
+                Prize bp = Prize.load((CompoundTag) bpTag, provider);
+                if (!bp.item().isEmpty()) r.byproducts.add(bp);
+            }
+        }
         for (Tag t : tag.getList("draws", Tag.TAG_COMPOUND)) r.draws.add(Draw.load((CompoundTag) t, provider));
         r.hitCells = tag.getIntArray("hitCells");
         for (Tag t : tag.getList("palette", Tag.TAG_COMPOUND)) {
@@ -215,7 +286,6 @@ public final class ScratchRound {
         return r;
     }
 
-    /** Display tier for a CASE tile value. */
     public int tileTier(int reel, int tile) {
         if (tile == Roller.TILE_RESULT) return reel < draws.size() ? draws.get(reel).tier() : Tier.NONE;
         return Roller.paletteTier(paletteTier, tile);

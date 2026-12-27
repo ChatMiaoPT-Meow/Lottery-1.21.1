@@ -1,0 +1,5 @@
+gradle.projectsEvaluated {
+    rootProject.tasks.named('runClient').configure {
+        args('--quickPlaySingleplayer', '\u7c73\u6c60\u6d4b\u8bd5\u4e16\u754c')
+    }
+}
