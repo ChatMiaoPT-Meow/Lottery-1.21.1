@@ -4,20 +4,19 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.common.ModConfigSpec;
 
-/** Server-side config (world/serverconfig/lottery-server.toml). */
+/** Server-side config (config/lottery-server.toml). */
 public final class LotteryConfig {
-    public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.IntValue OP_LEVEL;
-    public static final ModConfigSpec.IntValue MAX_GENERATE;
-    public static final ModConfigSpec.IntValue NUMBER_RANGE;
-    public static final ModConfigSpec.IntValue USE_DISTANCE;
-    public static final ModConfigSpec.BooleanValue SHOP_MAIL_FALLBACK;
-    public static final ModConfigSpec.IntValue DEFAULT_VOUCHER_PRICE;
+    public static final LotteryConfigSpec SPEC;
+    public static final LotteryConfigSpec.IntValue OP_LEVEL;
+    public static final LotteryConfigSpec.IntValue MAX_GENERATE;
+    public static final LotteryConfigSpec.IntValue NUMBER_RANGE;
+    public static final LotteryConfigSpec.IntValue USE_DISTANCE;
+    public static final LotteryConfigSpec.BooleanValue SHOP_MAIL_FALLBACK;
+    public static final LotteryConfigSpec.IntValue DEFAULT_VOUCHER_PRICE;
 
     static {
-        ModConfigSpec.Builder b = new ModConfigSpec.Builder();
+        LotteryConfigSpec.Builder b = new LotteryConfigSpec.Builder();
         OP_LEVEL = b.comment("Permission level needed to use the Lottery Terminal and to place/break the Scratch Table and Lottery Station.")
                 .defineInRange("opPermissionLevel", 2, 0, 4);
         MAX_GENERATE = b.comment("Max tickets the terminal can generate in one click.")
@@ -31,7 +30,11 @@ public final class LotteryConfig {
                 .define("enableShopMailFallback", true);
         DEFAULT_VOUCHER_PRICE = b.comment("Default unit price in Module-Shop currency for 1 gacha voucher on newly created Michi banners (0 = auto-query Mall shelf price).")
                 .defineInRange("defaultShopVoucherPrice", 160, 0, 1_000_000);
-        SPEC = b.build();
+        SPEC = b.build(LotteryMod.MODID + "-server.toml");
+    }
+
+    public static void init() {
+        SPEC.load();
     }
 
     public static int opLevel() {

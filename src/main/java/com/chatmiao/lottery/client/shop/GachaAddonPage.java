@@ -26,7 +26,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -100,8 +100,8 @@ public final class GachaAddonPage implements AddonPage {
     private static void requestHistorySync() {
         GachaClientState.clearHistory();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.getConnection() != null && mc.getConnection().hasChannel(Payloads.Request.TYPE)) {
-            ClientPacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.HISTORY));
+        if (ClientPlayNetworking.canSend(Payloads.Request.TYPE)) {
+            ClientPlayNetworking.send(new Payloads.Request(Payloads.Request.HISTORY));
         }
     }
 
@@ -224,7 +224,7 @@ public final class GachaAddonPage implements AddonPage {
                 opBtnHover = Motion.hover(opBtnHover, hv, dt);
                 V2.button(c, opLbl, V2.Btn.NORMAL, opX, barY, opW, V2.CTRL, opBtnHover);
                 int editId = cur != null ? cur.typeId : 0;
-                addHit(opX, barY, opW, V2.CTRL, () -> ClientPacketDistributor.sendToServer(new Payloads.OpenMichiForType(editId)));
+                addHit(opX, barY, opW, V2.CTRL, () -> ClientPlayNetworking.send(new Payloads.OpenMichiForType(editId)));
                 rightEdge = opX - ShopTheme.CTRL_GAP;
             }
         }
@@ -565,7 +565,7 @@ public final class GachaAddonPage implements AddonPage {
     }
 
     private static void sendPullPacket(int typeId, boolean multi, boolean allowShopPay) {
-        ClientPacketDistributor.sendToServer(new Payloads.HubPull(typeId, multi, allowShopPay, GachaClientState.animPreference()));
+        ClientPlayNetworking.send(new Payloads.HubPull(typeId, multi, allowShopPay, GachaClientState.animPreference()));
     }
 
     private void renderOddsPane(Canvas c, AddonFrame f, HubEntry e, float mx, float my) {
@@ -741,7 +741,7 @@ public final class GachaAddonPage implements AddonPage {
                     x + w - 8.0F, ry + 12.0F, 70.0F, Text.Align.RIGHT);
 
             int nextTarget = charted ? -1 : i;
-            addHit(x, ry, w, 24.0F, () -> ClientPacketDistributor.sendToServer(new Payloads.HubChartCourse(e.typeId, nextTarget)));
+            addHit(x, ry, w, 24.0F, () -> ClientPlayNetworking.send(new Payloads.HubChartCourse(e.typeId, nextTarget)));
             ry += 28.0F;
         }
     }

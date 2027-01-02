@@ -1,6 +1,6 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.150'
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
 version = mod_version
@@ -10,138 +10,102 @@ base {
     archivesName = mod_id
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(25)
-
-// Headless server-side tests (run with ./gradlew runGameTestServer). Not packaged into the mod jar.
-sourceSets {
-    gametest {
-        compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
-    }
+repositories {
+    mavenCentral()
 }
-
-// Optional soft-dependency API jar for Module-Shop (compileOnly: never bundled into lottery-*.jar;
-// at runtime, ShopCompat checks ModList.get().isLoaded("module_shop") before touching ShopCompatImpl).
-def shopApiVer = (project.findProperty('module_shop_api_version') ?: '2.1.0').toString()
-def shopRootProp = project.findProperty('module_shop_root')
-def shopLibsDir = shopRootProp ? new File(file(shopRootProp.toString()), 'build/libs') : file('libs')
-def shopApiJar = (project.findProperty('module_shop_api_jar')
-        ?: new File(shopLibsDir, "module_shop-${shopApiVer}-api.jar").path).toString()
-def shopRuntimeJar = (project.findProperty('module_shop_jar')
-        ?: new File(shopLibsDir, "module_shop-${shopApiVer}.jar").path).toString()
 
 configurations {
     localRuntime
     runtimeClasspath.extendsFrom localRuntime
-    gametestRuntimeClasspath.extendsFrom localRuntime // AtomLib 等前置库也要进 gametest 运行配置（截图用）
+}
+
+loom {
+    accessWidenerPath = file('src/main/resources/lottery.accesswidener')
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+// Optional soft-dependency API jar for Module-Shop (compileOnly: never bundled into lottery-*.jar;
+// at runtime, ShopCompat checks FabricLoader.getInstance().isModLoaded("module_shop") before touching ShopCompatImpl).
+def shopApiVer = (project.findProperty('module_shop_api_version') ?: '2.1.3').toString()
+def shopRootProp = project.findProperty('module_shop_root')
+def shopLibsDir = shopRootProp ? new File(file(shopRootProp.toString()), 'build/libs') : file('libs')
+def shopApiJar = (project.findProperty('module_shop_api_jar')
+        ?: new File(shopLibsDir, "module_shop-${shopApiVer}-fabric-${minecraft_version}-api.jar").path).toString()
+def shopRuntimeJar = (project.findProperty('module_shop_jar')
+        ?: new File(shopLibsDir, "Module-Shop-${shopApiVer}-for-Fabric-${minecraft_version}.jar").path).toString()
+
+tasks.named('compileJava').configure {
+    def apiJar = shopApiJar
+    doFirst {
+        if (!new File(apiJar).isFile()) {
+            throw new GradleException("找不到 Module-Shop 公共 API jar：${apiJar}\n" +
+                    "请把 module_shop-${shopApiVer}-fabric-${minecraft_version}-api.jar 放进 libs/，或通过 -Pmodule_shop_api_jar 指定。")
+        }
+    }
 }
 
 apply from: 'gradle/atomlib.gradle'
 
 dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
     compileOnly files(shopApiJar)
-    gametestCompileOnly files(shopApiJar)
-    gametestCompileOnly "com.atom.lib:atomlib-${project.minecraft_version}-neoforge:${project.atomlib_version}"
     if (new File(shopRuntimeJar).isFile()) {
         localRuntime files(shopRuntimeJar)
     }
+
+    testImplementation files(shopApiJar)
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
 }
 
-neoForge {
-    version = project.neo_version
-
-    runs {
-        client {
-            client()
-        }
-        server {
-            server()
-            programArgument '--nogui'
-        }
-        // Visual check: opens run/saves/lottery-demo, walks through every GUI (ScreenshotDemo) and saves
-        // screenshots to run/screenshots, then quits. Copy any world to saves/lottery-demo first.
-        demoClient {
-            client()
-            sourceSet = sourceSets.gametest
-            systemProperty 'lottery.demo', 'true'
-            programArguments.addAll '--quickPlaySingleplayer', 'lottery-demo'
-        }
-        // UI migration check: opens the AtomLib screens (GachaScreen + modals, widget gallery) at several window sizes /
-        // GUI scales and saves run/screenshots/ui_*.png, then quits. See docs/ui-atomlib-guide.md.
-        uiDemoClient {
-            client()
-            sourceSet = sourceSets.gametest
-            systemProperty 'lottery.uidemo', 'true'
-            programArguments.addAll '--quickPlaySingleplayer', 'lottery-demo'
-        }
-        // Same as demoClient but records one frame per tick of the gacha / case / scratch animations
-        // (run/screenshots/rec_*) for an animated preview.
-        recordClient {
-            client()
-            sourceSet = sourceSets.gametest
-            systemProperty 'lottery.record', 'true'
-            programArguments.addAll '--quickPlaySingleplayer', 'lottery-demo'
-        }
-        // Records an admin configuring a gacha pool through the real GUIs and pulling from it
-        // (run/screenshots/cfg_*, every 2nd tick).
-        recordConfigClient {
-            client()
-            sourceSet = sourceSets.gametest
-            systemProperty 'lottery.configdemo', 'true'
-            programArguments.addAll '--quickPlaySingleplayer', 'lottery-demo'
-        }
-        gameTestServer {
-            type = 'gameTestServer'
-            // own directory so test ticket types never end up in the dev world's ledger (run/world)
-            gameDirectory = project.file('run-gametest')
-            sourceSet = sourceSets.gametest
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-        }
-        configureEach {
-            logLevel = org.slf4j.event.Level.INFO
-        }
-    }
-
-    mods {
-        "${mod_id}" {
-            sourceSet(sourceSets.main)
-            sourceSet(sourceSets.gametest)
-        }
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
-
-neoForge.addModdingDependenciesTo(sourceSets.gametest)
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+    options.release = 25
 }
 
-tasks.withType(ProcessResources).configureEach {
-    filteringCharset = 'UTF-8'
-}
-
-tasks.named('jar', Jar).configure {
-    archiveFileName = "lottery-${mod_version}-for-NeoForge-${minecraft_version}.jar"
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+    }
 }
 
 def modProps = [
-        minecraft_version      : minecraft_version,
-        minecraft_version_range: minecraft_version_range,
-        neo_version            : neo_version,
-        neo_version_range      : neo_version_range,
-        atomlib_version_range  : atomlib_version_range,
-        loader_version_range   : loader_version_range,
-        mod_id                 : mod_id,
-        mod_name               : mod_name,
-        mod_license            : mod_license,
-        mod_version            : mod_version,
-        mod_authors            : mod_authors,
-        mod_description        : mod_description
+        minecraft_version    : minecraft_version,
+        atomlib_version_range: atomlibVersionRange,
+        mod_id               : mod_id,
+        mod_name             : mod_name,
+        mod_license          : mod_license,
+        mod_version          : mod_version,
+        mod_authors          : mod_authors,
+        mod_description      : mod_description,
 ]
 
-processResources {
+tasks.withType(ProcessResources).configureEach {
+    filteringCharset = 'UTF-8'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     inputs.properties(modProps)
-    filesMatching('META-INF/neoforge.mods.toml') {
+    filesMatching('fabric.mod.json') {
         expand modProps
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    archiveFileName = "lottery-${mod_version}-for-Fabric-${minecraft_version}.jar"
+    from(rootProject.file('LICENSE')) {
+        into 'META-INF'
     }
 }

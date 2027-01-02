@@ -10,7 +10,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Prediction;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.fml.ModList;
+import net.fabricmc.loader.api.FabricLoader;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -102,7 +102,7 @@ public final class ShopCompat {
         if (runtimeAvailable == null) {
             synchronized (ShopCompat.class) {
                 if (runtimeAvailable == null) {
-                    boolean modPresent = ModList.get() != null && ModList.get().isLoaded(SHOP_MOD_ID);
+                    boolean modPresent = isFabricModLoaded(SHOP_MOD_ID);
                     if (modPresent) {
                         try {
                             Backend impl = (Backend) Class.forName("com.chatmiao.lottery.compat.ShopCompatImpl")
@@ -124,6 +124,15 @@ public final class ShopCompat {
             }
         }
         return runtimeBackend;
+    }
+
+    private static boolean isFabricModLoaded(String modId) {
+        try {
+            FabricLoader loader = FabricLoader.getInstance();
+            return loader != null && loader.isModLoaded(modId);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     /** True when Module-Shop is installed and its public API bridge is active (or a GameTest mock is active). */

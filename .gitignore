@@ -3,8 +3,12 @@ build/
 out/
 run/
 runs/
+logs/
+.atomlib/
+libs/*.jar
 *.iml
 .idea/
 .vscode/
+.DS_Store
 bin/
 run-gametest/

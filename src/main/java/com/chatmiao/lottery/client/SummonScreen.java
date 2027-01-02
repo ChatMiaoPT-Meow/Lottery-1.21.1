@@ -22,7 +22,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 import java.util.Random;
 
@@ -134,7 +134,7 @@ public class SummonScreen extends UiScreen {
         if (skipped && shiftDown()) {
             long all = state.round().allMask();
             state.round().revealedMask = all;
-            ClientPacketDistributor.sendToServer(new Payloads.HubReveal(state.round().roundId, all));
+            ClientPlayNetworking.send(new Payloads.HubReveal(state.round().roundId, all));
             minecraft.gui.setScreen(PlayScreen.create(state));
         } else if (state.round().michiMode && !automatedDemo) {
             minecraft.gui.setScreen(new WishRevealScreen(state));

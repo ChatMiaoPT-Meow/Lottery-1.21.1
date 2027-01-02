@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${mod_version}",
+  "name": "${mod_name}",
+  "description": "${mod_description}",
+  "authors": [
+    "${mod_authors}"
+  ],
+  "license": "${mod_license}",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.chatmiao.lottery.LotteryMod"
+    ],
+    "client": [
+      "com.chatmiao.lottery.client.ClientEvents"
+    ]
+  },
+  "mixins": [
+    "lottery.mixins.json"
+  ],
+  "accessWidener": "lottery.accesswidener",
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "recommends": {
+    "atomlib": "${atomlib_version_range}"
+  },
+  "suggests": {
+    "module_shop": ">=2.1.0"
+  }
+}

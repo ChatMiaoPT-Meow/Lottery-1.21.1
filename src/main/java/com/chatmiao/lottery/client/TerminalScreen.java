@@ -29,7 +29,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -546,15 +546,15 @@ public class TerminalScreen extends UiScreen {
     }
 
     private void clickBack() {
-        guardUnsaved(() -> ClientPacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.MENU)));
+        guardUnsaved(() -> ClientPlayNetworking.send(new Payloads.Request(Payloads.Request.MENU)));
     }
 
     private void clickGotoMichi() {
-        guardUnsaved(() -> ClientPacketDistributor.sendToServer(new Payloads.OpenMichiForType(edit.id)));
+        guardUnsaved(() -> ClientPlayNetworking.send(new Payloads.OpenMichiForType(edit.id)));
     }
 
     private void clickGotoPools() {
-        guardUnsaved(() -> ClientPacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.PRIZE_POOLS)));
+        guardUnsaved(() -> ClientPlayNetworking.send(new Payloads.Request(Payloads.Request.PRIZE_POOLS)));
     }
 
     private void clickAvailable(PrizePool src) {
@@ -657,7 +657,7 @@ public class TerminalScreen extends UiScreen {
         TicketType out = edit.copy();
         out.sanitize();
         awaitingSave = true;
-        ClientPacketDistributor.sendToServer(new Payloads.SaveType(out));
+        ClientPlayNetworking.send(new Payloads.SaveType(out));
         toast.info(txtSaving);
     }
 
@@ -674,7 +674,7 @@ public class TerminalScreen extends UiScreen {
             return;
         }
         pendingGenCount = n;
-        ClientPacketDistributor.sendToServer(new Payloads.Generate(edit.id, n));
+        ClientPlayNetworking.send(new Payloads.Generate(edit.id, n));
     }
 
     // ---- Dev / ScreenshotDemo hooks (preserve signature + confirm modal hook)

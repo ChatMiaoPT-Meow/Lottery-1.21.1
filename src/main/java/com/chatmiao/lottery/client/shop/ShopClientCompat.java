@@ -1,10 +1,9 @@
 package com.chatmiao.lottery.client.shop;
 
 import com.chatmiao.lottery.LotteryMod;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModList;
 
 /**
  * Client-side isolated soft-dependency bridge to {@code Module-Shop} ({@code module_shop}) and {@code AtomLib} ({@code atomlib}).
@@ -12,14 +11,14 @@ import net.neoforged.fml.ModList;
  * <b>Classloading safety guarantee:</b> This class has <em>zero</em> imports of {@code cn.autoforged.module_shop.*},
  * {@code com.atom.lib.*}, or {@code io.github.humbleui.skija.*}. All UI & Skija calls are isolated inside
  * package-private {@code ShopClientCompatImpl} and {@code GachaAddonPage}, loaded reflectively only when
- * {@code ModList.get().isLoaded("module_shop")} is {@code true}.
+ * {@code FabricLoader.getInstance().isModLoaded("module_shop")} is {@code true}.
  */
 public final class ShopClientCompat {
     public static final String SHOP_MOD_ID = "module_shop";
     public static final String ATOMLIB_MOD_ID = "atomlib";
 
     public interface ClientBackend {
-        void registerAddonPage(IEventBus modBus);
+        void registerAddonPage();
 
         boolean skiaAvailable();
 
@@ -34,7 +33,7 @@ public final class ShopClientCompat {
 
     private static final ClientBackend NOOP = new ClientBackend() {
         @Override
-        public void registerAddonPage(IEventBus modBus) {}
+        public void registerAddonPage() {}
 
         @Override
         public boolean skiaAvailable() {
@@ -57,17 +56,26 @@ public final class ShopClientCompat {
 
     private static volatile ClientBackend backend;
 
+    private static boolean isModLoaded(String modId) {
+        try {
+            FabricLoader loader = FabricLoader.getInstance();
+            return loader != null && loader.isModLoaded(modId);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static ClientBackend active() {
         if (backend == null) {
             synchronized (ShopClientCompat.class) {
                 if (backend == null) {
-                    boolean shopPresent = ModList.get() != null && ModList.get().isLoaded(SHOP_MOD_ID);
+                    boolean shopPresent = isModLoaded(SHOP_MOD_ID);
                     if (shopPresent) {
                         try {
                             backend = (ClientBackend) Class.forName("com.chatmiao.lottery.client.shop.ShopClientCompatImpl")
                                     .getDeclaredConstructor()
                                     .newInstance();
-                            boolean atom = ModList.get().isLoaded(ATOMLIB_MOD_ID);
+                            boolean atom = isModLoaded(ATOMLIB_MOD_ID);
                             LotteryMod.LOGGER.info("[Lottery] Registered Module-Shop client UI tab (AtomLib Skija available={}).", atom);
                         } catch (Throwable t) {
                             backend = NOOP;
@@ -82,8 +90,8 @@ public final class ShopClientCompat {
         return backend;
     }
 
-    public static void init(IEventBus modBus) {
-        active().registerAddonPage(modBus);
+    public static void init() {
+        active().registerAddonPage();
     }
 
     public static boolean skiaAvailable() {

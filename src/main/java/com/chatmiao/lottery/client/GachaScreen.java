@@ -29,7 +29,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -558,7 +558,7 @@ public class GachaScreen extends UiScreen {
     private void sendPull() {
         HubEntry e = current();
         if (e != null) {
-            ClientPacketDistributor.sendToServer(new Payloads.HubPull(
+            ClientPlayNetworking.send(new Payloads.HubPull(
                     e.typeId, flyMulti, flyAllowShopPay, GachaClientState.animPreference()));
         }
     }
@@ -580,7 +580,7 @@ public class GachaScreen extends UiScreen {
         if (which == TAB_HISTORY) {
             history = null;
             histRows = null;
-            ClientPacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.HISTORY));
+            ClientPlayNetworking.send(new Payloads.Request(Payloads.Request.HISTORY));
         }
     }
 
@@ -678,7 +678,7 @@ public class GachaScreen extends UiScreen {
             UiRect r = new UiRect(leftLimit, head.cy() - 8.0F, w, 16.0F);
             int editId = view.e.typeId;
             UiWidgets.button(f, "op.config", r, label, Kind.SECONDARY, true,
-                    () -> ClientPacketDistributor.sendToServer(new Payloads.OpenMichiForType(editId)));
+                    () -> ClientPlayNetworking.send(new Payloads.OpenMichiForType(editId)));
             leftLimit = r.r() + 8.0F;
         }
         // 余额块：从右往左排（邮件 → 货币 → 各种券），放不下的直接不画，不会溢出
@@ -1213,7 +1213,7 @@ public class GachaScreen extends UiScreen {
                 final int idx = i;
                 int target = charted ? -1 : i;
                 float h = UiWidgets.row(f, UiMotion.Anims.key("fate", i), r, charted, charted ? UiTheme.CYAN : UiTheme.ACCENT, () -> {
-                    ClientPacketDistributor.sendToServer(new Payloads.HubChartCourse(e.typeId, target));
+                    ClientPlayNetworking.send(new Payloads.HubChartCourse(e.typeId, target));
                     modalActive = false;
                 });
                 f.items().add(st, r.x() + 8.0F, r.y() + 4.0F, 16.0F, false);

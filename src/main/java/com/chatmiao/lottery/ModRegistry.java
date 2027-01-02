@@ -6,13 +6,21 @@ import com.chatmiao.lottery.block.ScratchTableBlockEntity;
 import com.chatmiao.lottery.item.LotteryTerminalItem;
 import com.chatmiao.lottery.item.OpBlockItem;
 import com.chatmiao.lottery.item.ScratchTicketItem;
+import com.chatmiao.lottery.item.VoucherItem;
 import com.chatmiao.lottery.item.WinTicketData;
 import com.chatmiao.lottery.item.WinningTicketItem;
 import com.mojang.serialization.Codec;
+import java.util.function.Supplier;
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -21,91 +29,112 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.registries.DeferredBlock;
-import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredItem;
-import net.neoforged.neoforge.registries.DeferredRegister;
 
+/** Fabric 26.3 registry definitions (components, blocks, block entities, items, creative tab). */
 public final class ModRegistry {
-    public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(LotteryMod.MODID);
-    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(LotteryMod.MODID);
-    public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
-            DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, LotteryMod.MODID);
-    public static final DeferredRegister<DataComponentType<?>> COMPONENTS =
-            DeferredRegister.create(Registries.DATA_COMPONENT_TYPE, LotteryMod.MODID);
-    public static final DeferredRegister<CreativeModeTab> TABS =
-            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, LotteryMod.MODID);
+    public static final class Reg<T> implements Supplier<T> {
+        private T value;
 
-    // ---- data components ----
-    /** Lottery type number on an unscratched ticket. Same number => identical stacks => stackable. */
-    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> TICKET_TYPE =
-            COMPONENTS.register("ticket_type", () -> DataComponentType.<Integer>builder()
-                    .persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build());
-    /** Voucher type on a gacha voucher. Same type => identical stacks => stackable. */
-    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> VOUCHER_TYPE =
-            COMPONENTS.register("voucher_type", () -> DataComponentType.<Integer>builder()
-                    .persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build());
-    /** Data on a winning ticket: its unique win id plus display info. */
-    public static final DeferredHolder<DataComponentType<?>, DataComponentType<WinTicketData>> WIN_TICKET =
-            COMPONENTS.register("win_ticket", () -> DataComponentType.<WinTicketData>builder()
-                    .persistent(WinTicketData.CODEC).networkSynchronized(WinTicketData.STREAM_CODEC).build());
+        void bind(T v) {
+            this.value = v;
+        }
 
-    // ---- blocks ----
-    private static BlockBehaviour.Properties stationProps(BlockBehaviour.Properties base, MapColor color) {
-        // Effectively indestructible for non-OPs (see CommonEvents), immune to explosions and pistons.
-        return base.mapColor(color).strength(2.5F, 3600000.0F)
-                .sound(SoundType.WOOD).pushReaction(PushReaction.IMMOVEABLE);
+        @Override
+        public T get() {
+            if (value == null) {
+                throw new IllegalStateException("ModRegistry entry accessed before ModRegistry.register()");
+            }
+            return value;
+        }
     }
 
-    public static final DeferredBlock<ScratchTableBlock> SCRATCH_TABLE =
-            BLOCKS.registerBlock("scratch_table", ScratchTableBlock::new,
-                    props -> stationProps(props, MapColor.COLOR_GREEN).noOcclusion());
-    public static final DeferredBlock<RedeemStationBlock> REDEEM_STATION =
-            BLOCKS.registerBlock("redeem_station", RedeemStationBlock::new,
-                    props -> stationProps(props, MapColor.COLOR_RED).noOcclusion()
-                            .lightLevel(s -> s.getValue(RedeemStationBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER ? 7 : 0));
+    // ---- data components ----
+    public static final Reg<DataComponentType<Integer>> TICKET_TYPE = new Reg<>();
+    public static final Reg<DataComponentType<Integer>> VOUCHER_TYPE = new Reg<>();
+    public static final Reg<DataComponentType<WinTicketData>> WIN_TICKET = new Reg<>();
 
-    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ScratchTableBlockEntity>> SCRATCH_TABLE_BE =
-            BLOCK_ENTITIES.register("scratch_table", () ->
-                    new BlockEntityType<>(ScratchTableBlockEntity::new, SCRATCH_TABLE.get()));
+    // ---- blocks ----
+    public static final Reg<ScratchTableBlock> SCRATCH_TABLE = new Reg<>();
+    public static final Reg<RedeemStationBlock> REDEEM_STATION = new Reg<>();
+    public static final Reg<BlockEntityType<ScratchTableBlockEntity>> SCRATCH_TABLE_BE = new Reg<>();
 
     // ---- items ----
-    public static final DeferredItem<LotteryTerminalItem> LOTTERY_TERMINAL = ITEMS.registerItem("lottery_terminal",
-            LotteryTerminalItem::new, props -> props.stacksTo(1).rarity(Rarity.EPIC));
-    public static final DeferredItem<ScratchTicketItem> SCRATCH_TICKET = ITEMS.registerItem("scratch_ticket",
-            ScratchTicketItem::new, props -> props.stacksTo(64));
-    public static final DeferredItem<WinningTicketItem> WINNING_TICKET = ITEMS.registerItem("winning_ticket",
-            WinningTicketItem::new, props -> props.stacksTo(1).rarity(Rarity.RARE));
-    public static final DeferredItem<com.chatmiao.lottery.item.VoucherItem> VOUCHER = ITEMS.registerItem("voucher",
-            com.chatmiao.lottery.item.VoucherItem::new, props -> props.stacksTo(64).rarity(Rarity.UNCOMMON));
-    public static final DeferredItem<OpBlockItem> SCRATCH_TABLE_ITEM = ITEMS.registerItem("scratch_table",
-            props -> new OpBlockItem(SCRATCH_TABLE.get(), props.useBlockDescriptionPrefix()));
-    public static final DeferredItem<OpBlockItem> REDEEM_STATION_ITEM = ITEMS.registerItem("redeem_station",
-            props -> new OpBlockItem(REDEEM_STATION.get(), props.useBlockDescriptionPrefix().stacksTo(16)));
+    public static final Reg<LotteryTerminalItem> LOTTERY_TERMINAL = new Reg<>();
+    public static final Reg<ScratchTicketItem> SCRATCH_TICKET = new Reg<>();
+    public static final Reg<WinningTicketItem> WINNING_TICKET = new Reg<>();
+    public static final Reg<VoucherItem> VOUCHER = new Reg<>();
+    public static final Reg<OpBlockItem> SCRATCH_TABLE_ITEM = new Reg<>();
+    public static final Reg<OpBlockItem> REDEEM_STATION_ITEM = new Reg<>();
 
     // ---- creative tab ----
-    // Always listed (no "operator items" option needed): the items guard themselves on the server — the terminal
-    // refuses non-operators and the station blocks can only be placed by operators.
-    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () ->
-            CreativeModeTab.builder()
-                    .title(Component.translatable("itemGroup.lottery"))
-                    .icon(() -> new ItemStack(SCRATCH_TICKET.get()))
-                    .displayItems((params, out) -> {
-                        out.accept(LOTTERY_TERMINAL.get());
-                        out.accept(SCRATCH_TABLE_ITEM.get());
-                        out.accept(REDEEM_STATION_ITEM.get());
-                    })
-                    .build());
+    public static final Reg<CreativeModeTab> TAB = new Reg<>();
 
-    static void register(IEventBus bus) {
-        BLOCKS.register(bus);
-        ITEMS.register(bus);
-        BLOCK_ENTITIES.register(bus);
-        COMPONENTS.register(bus);
-        TABS.register(bus);
+    private static boolean registered;
+
+    private static BlockBehaviour.Properties stationProps(String name, MapColor color) {
+        Identifier id = LotteryMod.id(name);
+        return BlockBehaviour.Properties.of()
+                .setId(ResourceKey.create(Registries.BLOCK, id))
+                .mapColor(color)
+                .strength(2.5F, 3600000.0F)
+                .sound(SoundType.WOOD)
+                .pushReaction(PushReaction.IMMOVEABLE);
+    }
+
+    private static Item.Properties itemProps(String name) {
+        Identifier id = LotteryMod.id(name);
+        return new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id));
+    }
+
+    static synchronized void register() {
+        if (registered) return;
+        registered = true;
+
+        TICKET_TYPE.bind(Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, LotteryMod.id("ticket_type"),
+                DataComponentType.<Integer>builder()
+                        .persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
+        VOUCHER_TYPE.bind(Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, LotteryMod.id("voucher_type"),
+                DataComponentType.<Integer>builder()
+                        .persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
+        WIN_TICKET.bind(Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, LotteryMod.id("win_ticket"),
+                DataComponentType.<WinTicketData>builder()
+                        .persistent(WinTicketData.CODEC).networkSynchronized(WinTicketData.STREAM_CODEC).build()));
+
+        SCRATCH_TABLE.bind(Registry.register(BuiltInRegistries.BLOCK, LotteryMod.id("scratch_table"),
+                new ScratchTableBlock(stationProps("scratch_table", MapColor.COLOR_GREEN).noOcclusion())));
+        REDEEM_STATION.bind(Registry.register(BuiltInRegistries.BLOCK, LotteryMod.id("redeem_station"),
+                new RedeemStationBlock(stationProps("redeem_station", MapColor.COLOR_RED).noOcclusion()
+                        .lightLevel(s -> s.getValue(RedeemStationBlock.HALF) == DoubleBlockHalf.UPPER ? 7 : 0))));
+
+        SCRATCH_TABLE_BE.bind(Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, LotteryMod.id("scratch_table"),
+                FabricBlockEntityTypeBuilder.create(ScratchTableBlockEntity::new, SCRATCH_TABLE.get()).build()));
+
+        LOTTERY_TERMINAL.bind(Registry.register(BuiltInRegistries.ITEM, LotteryMod.id("lottery_terminal"),
+                new LotteryTerminalItem(itemProps("lottery_terminal").stacksTo(1).rarity(Rarity.EPIC))));
+        SCRATCH_TICKET.bind(Registry.register(BuiltInRegistries.ITEM, LotteryMod.id("scratch_ticket"),
+                new ScratchTicketItem(itemProps("scratch_ticket").stacksTo(64))));
+        WINNING_TICKET.bind(Registry.register(BuiltInRegistries.ITEM, LotteryMod.id("winning_ticket"),
+                new WinningTicketItem(itemProps("winning_ticket").stacksTo(1).rarity(Rarity.RARE))));
+        VOUCHER.bind(Registry.register(BuiltInRegistries.ITEM, LotteryMod.id("voucher"),
+                new VoucherItem(itemProps("voucher").stacksTo(64).rarity(Rarity.UNCOMMON))));
+        SCRATCH_TABLE_ITEM.bind(Registry.register(BuiltInRegistries.ITEM, LotteryMod.id("scratch_table"),
+                new OpBlockItem(SCRATCH_TABLE.get(), itemProps("scratch_table").useBlockDescriptionPrefix())));
+        REDEEM_STATION_ITEM.bind(Registry.register(BuiltInRegistries.ITEM, LotteryMod.id("redeem_station"),
+                new OpBlockItem(REDEEM_STATION.get(), itemProps("redeem_station").useBlockDescriptionPrefix().stacksTo(16))));
+
+        TAB.bind(Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, LotteryMod.id("main"),
+                FabricCreativeModeTab.builder()
+                        .title(Component.translatable("itemGroup.lottery"))
+                        .icon(() -> new ItemStack(SCRATCH_TICKET.get()))
+                        .displayItems((params, out) -> {
+                            out.accept(LOTTERY_TERMINAL.get());
+                            out.accept(SCRATCH_TABLE_ITEM.get());
+                            out.accept(REDEEM_STATION_ITEM.get());
+                        })
+                        .build()));
     }
 
     private ModRegistry() {}

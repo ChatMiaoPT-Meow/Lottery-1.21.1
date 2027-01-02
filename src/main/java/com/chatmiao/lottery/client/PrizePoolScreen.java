@@ -25,7 +25,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -440,7 +440,7 @@ public class PrizePoolScreen extends UiScreen {
     }
 
     private void requestBack() {
-        confirmDiscard(() -> ClientPacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.MENU)));
+        confirmDiscard(() -> ClientPlayNetworking.send(new Payloads.Request(Payloads.Request.MENU)));
     }
 
     private void addItem(ItemStack stack) {
@@ -501,7 +501,7 @@ public class PrizePoolScreen extends UiScreen {
         PrizePool out = edit.copy();
         out.sanitize();
         awaitingSave = true;
-        ClientPacketDistributor.sendToServer(new Payloads.SavePrizePool(out));
+        ClientPlayNetworking.send(new Payloads.SavePrizePool(out));
         toast.info(tSaving);
     }
 
@@ -521,7 +521,7 @@ public class PrizePoolScreen extends UiScreen {
         if (edit == null || edit.id <= 0 || !users().isEmpty()) return;
         awaitingDeleteId = edit.id;
         awaitingDeleteName = edit.name == null || edit.name.isBlank() ? tDefaultName : edit.name;
-        ClientPacketDistributor.sendToServer(new Payloads.DeletePrizePool(edit.id));
+        ClientPlayNetworking.send(new Payloads.DeletePrizePool(edit.id));
     }
 
     // ================================================================== Demo / 测试钩子

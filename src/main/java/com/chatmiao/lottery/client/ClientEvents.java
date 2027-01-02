@@ -1,6 +1,7 @@
 package com.chatmiao.lottery.client;
 
 import com.chatmiao.lottery.LotteryMod;
+import com.chatmiao.lottery.client.shop.ShopClientCompat;
 import com.chatmiao.lottery.client.ui.UiRuntime;
 import com.chatmiao.lottery.data.TicketNames;
 import com.chatmiao.lottery.data.VoucherNames;
@@ -11,26 +12,24 @@ import com.chatmiao.lottery.item.WinningTicketItem;
 import com.chatmiao.lottery.network.Payloads;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.serialization.MapCodec;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingContext;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.item.ItemTintSource;
+import net.minecraft.client.color.item.ItemTintSources;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
-import net.neoforged.neoforge.event.GameShuttingDownEvent;
 
-@EventBusSubscriber(modid = LotteryMod.MODID, value = Dist.CLIENT)
-public final class ClientEvents {
-    public static final KeyMapping.Category CATEGORY = new KeyMapping.Category(LotteryMod.id("lottery"));
+/** Client entrypoint for Scratch Lottery on Fabric 26.3 (strictly client-isolated). */
+public final class ClientEvents implements ClientModInitializer {
+    public static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(LotteryMod.id("lottery"));
 
     /** Opens the gacha screen from anywhere (default K). */
     public static final KeyMapping OPEN_HUB = new KeyMapping("key.lottery.open_hub", InputConstants.Type.KEYBOARD,
@@ -82,46 +81,50 @@ public final class ClientEvents {
         }
     }
 
-    @SubscribeEvent
-    public static void itemTintSources(RegisterColorHandlersEvent.ItemTintSources event) {
-        event.register(LotteryMod.id("scratch_ticket"), ScratchTicketTint.MAP_CODEC);
-        event.register(LotteryMod.id("winning_ticket"), WinningTicketTint.MAP_CODEC);
-        event.register(LotteryMod.id("voucher"), VoucherTint.MAP_CODEC);
+    @Override
+    public void onInitializeClient() {
+        registerClientNetwork();
+        registerItemTintSources();
+        KeyMappingHelper.registerKeyMapping(OPEN_HUB, KeyMappingContext.IN_GAME);
+
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> UiRuntime.shutdown());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            TicketNames.clear();
+            VoucherNames.clear();
+            GachaClientState.reset();
+        });
+        ClientTickEvents.END_CLIENT_TICK.register(ClientEvents::onTick);
+
+        ShopClientCompat.init();
     }
 
-    @SubscribeEvent
-    public static void keys(RegisterKeyMappingsEvent event) {
-        event.registerCategory(CATEGORY);
-        event.register(OPEN_HUB);
+    private static void registerClientNetwork() {
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncNames.TYPE, (p, ctx) -> ClientBridge.syncNames(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenTerminal.TYPE, (p, ctx) -> ClientBridge.openTerminal(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenMichiConfig.TYPE, (p, ctx) -> ClientBridge.openMichiConfig(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.ScratchState.TYPE, (p, ctx) -> ClientBridge.scratchState(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenRedeem.TYPE, (p, ctx) -> ClientBridge.openRedeem(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.RedeemResult.TYPE, (p, ctx) -> ClientBridge.redeemResult(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncVouchers.TYPE, (p, ctx) -> ClientBridge.syncVouchers(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenVouchers.TYPE, (p, ctx) -> ClientBridge.openVouchers(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenHub.TYPE, (p, ctx) -> ClientBridge.openHub(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.HubState.TYPE, (p, ctx) -> ClientBridge.hubState(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.HubHistory.TYPE, (p, ctx) -> ClientBridge.hubHistory(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenMenu.TYPE, (p, ctx) -> ClientBridge.openMenu(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenPrizePools.TYPE, (p, ctx) -> ClientBridge.openPrizePools(p));
     }
 
-    @SubscribeEvent
-    public static void onRenderFramePre(RenderFrameEvent.Pre event) {
-        UiRuntime.beginRenderFrame();
+    private static void registerItemTintSources() {
+        ItemTintSources.ID_MAPPER.put(LotteryMod.id("scratch_ticket"), ScratchTicketTint.MAP_CODEC);
+        ItemTintSources.ID_MAPPER.put(LotteryMod.id("winning_ticket"), WinningTicketTint.MAP_CODEC);
+        ItemTintSources.ID_MAPPER.put(LotteryMod.id("voucher"), VoucherTint.MAP_CODEC);
     }
 
-    @SubscribeEvent
-    public static void onShutdown(GameShuttingDownEvent event) {
-        UiRuntime.shutdown();
-    }
-
-    @SubscribeEvent
-    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        TicketNames.clear();
-        VoucherNames.clear();
-        GachaClientState.reset();
-    }
-
-    @SubscribeEvent
-    public static void onTick(ClientTickEvent.Post event) {
-        Minecraft mc = Minecraft.getInstance();
+    private static void onTick(Minecraft mc) {
         while (OPEN_HUB.consumeClick()) {
-            if (mc.player != null && mc.gui.screen() == null && mc.getConnection() != null
-                    && mc.getConnection().hasChannel(Payloads.Request.TYPE)) {
-                ClientPacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.HUB));
+            if (mc.player != null && mc.gui.screen() == null && ClientPlayNetworking.canSend(Payloads.Request.TYPE)) {
+                ClientPlayNetworking.send(new Payloads.Request(Payloads.Request.HUB));
             }
         }
     }
-
-    private ClientEvents() {}
 }

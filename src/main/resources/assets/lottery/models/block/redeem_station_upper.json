@@ -88,11 +88,7 @@
             0,
             14,
             10
-          ],
-          "neoforge_data": {
-            "block_light": 15,
-            "sky_light": 15
-          }
+          ]
         },
         "up": {
           "texture": "#base",
@@ -130,7 +126,8 @@
             10
           ]
         }
-      }
+      },
+      "light_emission": 15
     },
     {
       "name": "marquee sign",
@@ -152,11 +149,7 @@
             0,
             16,
             5
-          ],
-          "neoforge_data": {
-            "block_light": 15,
-            "sky_light": 15
-          }
+          ]
         },
         "south": {
           "texture": "#sign",
@@ -176,11 +169,7 @@
             8,
             8
           ],
-          "cullface": "east",
-          "neoforge_data": {
-            "block_light": 15,
-            "sky_light": 15
-          }
+          "cullface": "east"
         },
         "west": {
           "texture": "#sign",
@@ -190,11 +179,7 @@
             16,
             8
           ],
-          "cullface": "west",
-          "neoforge_data": {
-            "block_light": 15,
-            "sky_light": 15
-          }
+          "cullface": "west"
         },
         "up": {
           "texture": "#sign",
@@ -215,7 +200,8 @@
             8
           ]
         }
-      }
+      },
+      "light_emission": 15
     }
   ]
 }

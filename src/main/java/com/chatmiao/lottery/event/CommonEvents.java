@@ -15,109 +15,102 @@ import com.chatmiao.lottery.logic.TemplateStorage;
 import com.chatmiao.lottery.logic.TerminalService;
 import com.chatmiao.lottery.network.Network;
 import com.chatmiao.lottery.network.Payloads;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
-@EventBusSubscriber(modid = LotteryMod.MODID)
+/** Common/server events for Lottery on Fabric 26.3. */
 public final class CommonEvents {
 
-    @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        BlockState state = event.getLevel().getBlockState(event.getPos());
-        boolean table = state.is(ModRegistry.SCRATCH_TABLE.get());
-        boolean station = state.is(ModRegistry.REDEEM_STATION.get());
-        if (!table && !station) return;
+    public static void register() {
+        UseBlockCallback.EVENT.register((player, level, hand, hitResult) -> {
+            BlockPos pos = hitResult.getBlockPos();
+            BlockState state = level.getBlockState(pos);
+            boolean table = state.is(ModRegistry.SCRATCH_TABLE.get());
+            boolean station = state.is(ModRegistry.REDEEM_STATION.get());
+            if (!table && !station) return InteractionResult.PASS;
 
-        event.setCanceled(true);
-        if (event.getHand() != InteractionHand.MAIN_HAND) {
-            event.setCancellationResult(InteractionResult.FAIL);
-            return;
-        }
-        event.setCancellationResult(InteractionResult.SUCCESS);
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+            if (hand != InteractionHand.MAIN_HAND) {
+                return InteractionResult.FAIL;
+            }
+            if (player instanceof ServerPlayer serverPlayer) {
+                if (table && level.getBlockEntity(pos) instanceof ScratchTableBlockEntity be) {
+                    ScratchService.onUse(serverPlayer, pos, be);
+                } else if (station) {
+                    RedeemService.onUse(serverPlayer, pos);
+                }
+            }
+            return InteractionResult.SUCCESS;
+        });
 
-        if (table && event.getLevel().getBlockEntity(event.getPos()) instanceof ScratchTableBlockEntity be) {
-            ScratchService.onUse(player, event.getPos(), be);
-        } else if (station) {
-            RedeemService.onUse(player, event.getPos());
-        }
-    }
+        PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> {
+            if (!state.is(ModRegistry.SCRATCH_TABLE.get()) && !state.is(ModRegistry.REDEEM_STATION.get())) {
+                return true;
+            }
+            if (!LotteryConfig.hasOpPermission(player)) {
+                player.sendOverlayMessage(Component.translatable("message.lottery.no_permission").withStyle(ChatFormatting.RED));
+                return false;
+            }
+            return true;
+        });
 
-    @SubscribeEvent
-    public static void onBreak(BreakBlockEvent event) {
-        BlockState state = event.getState();
-        if (!state.is(ModRegistry.SCRATCH_TABLE.get()) && !state.is(ModRegistry.REDEEM_STATION.get())) return;
-        if (!LotteryConfig.hasOpPermission(event.getPlayer())) {
-            event.setCanceled(true);
-            event.getPlayer().sendOverlayMessage(Component.translatable("message.lottery.no_permission").withStyle(ChatFormatting.RED));
-        }
-    }
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            ServerPlayer player = handler.player;
+            if (player != null) {
+                LotteryData data = LotteryData.get(server);
+                Network.send(player, new Payloads.SyncNames(data.typeNames()));
+                Network.send(player, new Payloads.SyncVouchers(data.voucherInfo()));
+            }
+        });
 
-    @SubscribeEvent
-    public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            LotteryData data = LotteryData.get(player.level().getServer());
-            Network.send(player, new Payloads.SyncNames(data.typeNames()));
-            Network.send(player, new Payloads.SyncVouchers(data.voucherInfo()));
-        }
-    }
-
-    /**
-     * {@code /gacha}: opens the player gacha hub.
-     * {@code /gacha config} (OP): opens the one-stop Michi Reward Configurator directly.
-     * {@code /gacha presets} (OP): one-click spawns all 5 Michi showcase banners + test vouchers.
-     */
-    @SubscribeEvent
-    public static void onRegisterCommands(RegisterCommandsEvent event) {
-        event.getDispatcher().register(Commands.literal("gacha")
-                .executes(ctx -> {
-                    HubService.open(ctx.getSource().getPlayerOrException());
-                    return 1;
-                })
-                .then(Commands.literal("config")
-                        .requires(LotteryConfig::hasOpPermission)
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+                dispatcher.register(Commands.literal("gacha")
                         .executes(ctx -> {
-                            TerminalService.openMichiConfig(ctx.getSource().getPlayerOrException(), 0);
+                            HubService.open(ctx.getSource().getPlayerOrException());
                             return 1;
-                        }))
-                .then(Commands.literal("presets")
-                        .requires(LotteryConfig::hasOpPermission)
-                        .executes(ctx -> {
-                            TerminalService.spawnMichiPreset(ctx.getSource().getPlayerOrException(), 0, true);
-                            return 1;
-                        })));
-    }
+                        })
+                        .then(Commands.literal("config")
+                                .requires(LotteryConfig::hasOpPermission)
+                                .executes(ctx -> {
+                                    TerminalService.openMichiConfig(ctx.getSource().getPlayerOrException(), 0);
+                                    return 1;
+                                }))
+                        .then(Commands.literal("presets")
+                                .requires(LotteryConfig::hasOpPermission)
+                                .executes(ctx -> {
+                                    TerminalService.spawnMichiPreset(ctx.getSource().getPlayerOrException(), 0, true);
+                                    return 1;
+                                }))));
 
-    @SubscribeEvent
-    public static void onServerStarted(ServerStartedEvent event) {
-        boolean shopActive = ShopCompat.isLoaded();
-        if (!shopActive) {
-            LotteryMod.LOGGER.info("[Lottery] Running in pure standalone mode (Module-Shop not installed).");
-        }
-        LotteryData data = LotteryData.get(event.getServer());
-        TicketNames.replaceAll(data.typeNames());
-        VoucherNames.replaceAll(data.voucherInfo());
-        TemplateStorage.ensureDefaults(event.getServer());
-    }
+        ServerLifecycleEvents.SERVER_STARTING.register(LotteryData::bindServer);
 
-    @SubscribeEvent
-    public static void onServerStopped(ServerStoppedEvent event) {
-        TicketNames.clear();
-        VoucherNames.clear();
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            LotteryData.bindServer(server);
+            boolean shopActive = ShopCompat.isLoaded();
+            if (!shopActive) {
+                LotteryMod.LOGGER.info("[Lottery] Running in pure standalone mode (Module-Shop not installed).");
+            }
+            LotteryData data = LotteryData.get(server);
+            TicketNames.replaceAll(data.typeNames());
+            VoucherNames.replaceAll(data.voucherInfo());
+            TemplateStorage.ensureDefaults(server);
+        });
+
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            LotteryData.bindServer(null);
+            TicketNames.clear();
+            VoucherNames.clear();
+        });
     }
 
     private CommonEvents() {}

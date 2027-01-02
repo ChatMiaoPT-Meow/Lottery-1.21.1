@@ -2,12 +2,16 @@ package com.chatmiao.lottery.data;
 
 import com.chatmiao.lottery.LotteryMod;
 import com.chatmiao.lottery.logic.PityEngine;
+import com.mojang.datafixers.util.Pair;
+import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
@@ -112,29 +116,44 @@ public final class LotteryData extends SavedData {
         return h == null ? List.of() : new java.util.ArrayList<>(h);
     }
 
+    private static volatile MinecraftServer activeServer;
+
+    public static void bindServer(MinecraftServer server) {
+        activeServer = server;
+    }
+
+    private static final Codec<LotteryData> DATA_CODEC = new Codec<>() {
+        @Override
+        public <T> DataResult<Pair<LotteryData, T>> decode(DynamicOps<T> ops, T input) {
+            return CompoundTag.CODEC.decode(ops, input).flatMap(pair -> {
+                try {
+                    HolderLookup.Provider regs = activeServer == null ? null : activeServer.registryAccess();
+                    return DataResult.success(Pair.of(load(pair.getFirst(), regs), pair.getSecond()));
+                } catch (RuntimeException ex) {
+                    return DataResult.error(() -> "Invalid lottery data: " + ex);
+                }
+            });
+        }
+
+        @Override
+        public <T> DataResult<T> encode(LotteryData data, DynamicOps<T> ops, T prefix) {
+            try {
+                HolderLookup.Provider regs = activeServer == null ? null : activeServer.registryAccess();
+                return CompoundTag.CODEC.encode(data.save(new CompoundTag(), regs), ops, prefix);
+            } catch (RuntimeException ex) {
+                return DataResult.error(() -> "Cannot encode lottery data: " + ex);
+            }
+        }
+    };
+
     private static final SavedDataType<LotteryData> TYPE = new SavedDataType<>(
             LotteryMod.id(FILE),
-            level -> new LotteryData(),
-            level -> {
-                HolderLookup.Provider regs = level == null ? null : level.registryAccess();
-                return CompoundTag.CODEC.flatXmap(
-                        tag -> {
-                            try {
-                                return DataResult.success(load(tag, regs));
-                            } catch (RuntimeException ex) {
-                                return DataResult.error(() -> "Invalid lottery data: " + ex);
-                            }
-                        },
-                        data -> {
-                            try {
-                                return DataResult.success(data.save(new CompoundTag(), regs));
-                            } catch (RuntimeException ex) {
-                                return DataResult.error(() -> "Cannot encode lottery data: " + ex);
-                            }
-                        });
-            });
+            LotteryData::new,
+            DATA_CODEC,
+            DataFixTypes.LEVEL);
 
     public static LotteryData get(MinecraftServer server) {
+        activeServer = server;
         return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 

@@ -10,24 +10,18 @@ import com.chatmiao.lottery.client.GachaClientState;
 import com.chatmiao.lottery.client.GachaScreen;
 import com.chatmiao.lottery.network.Payloads;
 import io.github.humbleui.skija.Canvas;
-import net.minecraft.client.Minecraft;
+import java.lang.ref.WeakReference;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
-
-import java.lang.ref.WeakReference;
 
 /**
- * Concrete {@code Module-Shop} + {@code AtomLib} client UI & Skija vector adapter.
+ * Concrete {@code Module-Shop} + {@code AtomLib} client UI & Skija vector adapter (Fabric 26.3).
  * <p>
  * Loaded reflectively by {@link ShopClientCompat} <b>only</b> when {@code module_shop} is installed.
- * On Module-Shop 2.1.0+ ({@code API 1.9+}) with {@code atomlib}, registers the Liquid Glass {@link GachaAddonPage}
- * and the optional {@link GachaHomeWidget}; otherwise registers the automatic standalone {@link GachaScreen} fallback.
  */
 final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
     private static WeakReference<Screen> activeHostRef = new WeakReference<>(null);
@@ -39,9 +33,17 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
     }
 
     static void requestHubSync() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.getConnection() != null && mc.getConnection().hasChannel(Payloads.Request.TYPE)) {
-            ClientPacketDistributor.sendToServer(new Payloads.Request(Payloads.Request.HUB));
+        if (ClientPlayNetworking.canSend(Payloads.Request.TYPE)) {
+            ClientPlayNetworking.send(new Payloads.Request(Payloads.Request.HUB));
+        }
+    }
+
+    private static boolean isModLoaded(String modId) {
+        try {
+            FabricLoader loader = FabricLoader.getInstance();
+            return loader != null && loader.isModLoaded(modId);
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -54,31 +56,29 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
     }
 
     @Override
-    public void registerAddonPage(IEventBus modBus) {
-        modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(() -> {
-            boolean atomLoaded = ModList.get() != null && ModList.get().isLoaded(ShopClientCompat.ATOMLIB_MOD_ID);
-            boolean api19 = hasApi19();
-            if (atomLoaded && api19) {
-                ShopModules.registerPage(
-                        LotteryMod.MODID,
-                        () -> Component.translatable("tab.lottery.shop_gacha"),
-                        GachaAddonPage::new,
-                        ShopClientCompatImpl::createFallbackScreen
-                );
-                try {
-                    GachaHomeWidget.register();
-                    LotteryMod.LOGGER.info("[Lottery] Registered Module-Shop 2.1.0 HomeWidget ({}).", GachaHomeWidget.WIDGET_ID);
-                } catch (Throwable t) {
-                    LotteryMod.LOGGER.warn("[Lottery] Failed to register optional Module-Shop HomeWidget; continuing with addon page only.", t);
-                }
-            } else {
-                ShopModules.register(
-                        LotteryMod.MODID,
-                        () -> Component.translatable("tab.lottery.shop_gacha"),
-                        ShopClientCompatImpl::createFallbackScreen
-                );
+    public void registerAddonPage() {
+        boolean atomLoaded = isModLoaded(ShopClientCompat.ATOMLIB_MOD_ID);
+        boolean api19 = hasApi19();
+        if (atomLoaded && api19) {
+            ShopModules.registerPage(
+                    LotteryMod.MODID,
+                    () -> Component.translatable("tab.lottery.shop_gacha"),
+                    GachaAddonPage::new,
+                    ShopClientCompatImpl::createFallbackScreen
+            );
+            try {
+                GachaHomeWidget.register();
+                LotteryMod.LOGGER.info("[Lottery] Registered Module-Shop 2.1.0 HomeWidget ({}).", GachaHomeWidget.WIDGET_ID);
+            } catch (Throwable t) {
+                LotteryMod.LOGGER.warn("[Lottery] Failed to register optional Module-Shop HomeWidget; continuing with addon page only.", t);
             }
-        }));
+        } else {
+            ShopModules.register(
+                    LotteryMod.MODID,
+                    () -> Component.translatable("tab.lottery.shop_gacha"),
+                    ShopClientCompatImpl::createFallbackScreen
+            );
+        }
     }
 
     static Screen createFallbackScreen() {
@@ -88,9 +88,7 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
 
     @Override
     public boolean skiaAvailable() {
-        return ModList.get() != null
-                && ModList.get().isLoaded(ShopClientCompat.ATOMLIB_MOD_ID)
-                && ShopTheme.atomLibAvailable();
+        return isModLoaded(ShopClientCompat.ATOMLIB_MOD_ID) && ShopTheme.atomLibAvailable();
     }
 
     @Override
@@ -116,13 +114,11 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
         float fade = 1.0F - unseal * 0.85F;
         if (fade <= 0.02F) return;
 
-        // Restrained soft ambient glow behind the enchanting seal (no HDR clipping)
         Draw.glow(c, cx, cy, 78.0F * expand, Draw.alpha(col, 0.24F * fade));
         if (radianceReversed) {
             Draw.glow(c, cx, cy, 52.0F * expand, Draw.alpha(gold, 0.26F * fade));
         }
 
-        // Crisp anti-aliased outer & inner circular seal rings
         float outerR = 68.0F * expand;
         float innerR = 44.0F * expand;
         Draw.stroke(c, cx - outerR, cy - outerR, outerR * 2.0F, outerR * 2.0F, outerR, 1.4F, Draw.alpha(col, 0.78F * fade));
@@ -131,7 +127,6 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
         Draw.stroke(c, cx - innerR, cy - innerR, innerR * 2.0F, innerR * 2.0F, innerR, 1.1F,
                 Draw.alpha(radianceReversed ? gold : col, 0.65F * fade));
 
-        // 8 cardinal & diagonal arcane spokes
         for (int i = 0; i < 8; i++) {
             float ang = progress * 0.9F + i * (Mth.TWO_PI / 8.0F);
             float x0 = cx + Mth.cos(ang) * (innerR - 6.0F);
@@ -141,7 +136,6 @@ final class ShopClientCompatImpl implements ShopClientCompat.ClientBackend {
             Draw.line(c, x0, y0, x1, y1, 1.0F, Draw.alpha(col, 0.42F * fade));
         }
 
-        // Tilted wax-stamp ring when Capturing Radiance reverses the seal
         if (radianceReversed && stampScale > 0.0F) {
             int save = c.save();
             c.translate(cx, cy);
